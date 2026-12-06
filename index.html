@@ -2867,7 +2867,18 @@
                 ↻ Reintentar envío
               </button>
             </div>
+            <div
+              id="sessionMessage"
+              class="message"
+              role="status"
+              aria-live="polite"
+            ></div>
             <div id="sessionTools" hidden>
+              <div class="toolbar" style="margin-bottom: 10px">
+                <button class="btn btn-outline btn-small" id="clearSessionButton" type="button">
+                  🧹 Limpiar sesión
+                </button>
+              </div>
               <input
                 class="field stock-search"
                 id="sessionSearch"
@@ -3441,7 +3452,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.11.25-6";
+      const APP_VERSION = "2026.12.06-1";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -5547,11 +5558,15 @@
         }
         const id = makeId();
         const location = $("locationSelect").value;
+        // Artículo fuera del stock cargado (stock 0 o no incluido): se cuenta
+        // en la subfamilia elegida y el servidor lo da de alta con sistema 0.
+        const enCatalogo = getCatalogItem(code);
+        const grupoAlta = !enCatalogo && state.activeGroup ? state.activeGroup : "";
         const item = {
           id,
           codigo: code,
           descripcion: getDescription(code),
-          grupo: (getCatalogItem(code) || {}).grupo || "",
+          grupo: enCatalogo ? enCatalogo.grupo || "" : grupoAlta,
           cantidad: quantity,
           deposito: location,
           createdAt: new Date().toISOString(),
@@ -5577,6 +5592,18 @@
           payloadAlta.observacion = item.observacion;
           payloadAlta.detalle = item.detalle;
         }
+        if (grupoAlta) {
+          payloadAlta.grupo = grupoAlta;
+          // Entrada provisoria: el artículo aparece ya en su grupo con sistema 0.
+          // El próximo catálogo del servidor la reemplaza por la fila real.
+          state.catalog.push({
+            codigo: code, descripcion: "", divisor: 1, familia: "", categoria: grupoAlta,
+            subfamilia: "", grupo: grupoAlta, sis_120: 0, sis_56: 0, sis_ex: 0, sis_total: 0,
+            cont_120: 0, cont_56: 0, cont_ex: 0, cont_total: 0, provisional: true,
+          });
+          rebuildCatalog();
+          persistCatalog();
+        }
 
         state.rows.unshift(item);
         state.queue.push({ id, action: "add", payload: payloadAlta });
@@ -5596,7 +5623,13 @@
         $("itemList").scrollTop = 0; // el artículo nuevo queda a la vista
         state.selectedSuggestion = null;
         $("suggestions").hidden = true;
-        hideMessage("mainMessage");
+        if (grupoAlta) {
+          showMessage("mainMessage", code + " no estaba en el stock cargado: se cuenta en " + grupoAlta + " con stock de sistema 0.", "info");
+        } else if (!enCatalogo && state.catalog.length) {
+          showMessage("mainMessage", code + " no está en el stock cargado. Elegí la subfamilia que estás contando para que se sume a su conteo con stock de sistema 0.", "warning");
+        } else {
+          hideMessage("mainMessage");
+        }
         focusCodeInput();
         perfEnd(handle);
         retryQueue();
@@ -6020,6 +6053,69 @@
         persist();
         render();
         retryQueue();
+      }
+
+      /**
+       * "Limpiar sesión": quita de la pantalla de este celular los registros
+       * ya guardados en la planilla. No borra nada del servidor ni cambia los
+       * totales: solo se quitan los registros cuyo efecto ya está incluido en
+       * el catálogo (delta local 0). Los pendientes de envío se conservan.
+       */
+      function rowSincronizado(row, queuedIds) {
+        if (row.status !== "sent" || !row.remote || queuedIds.has(row.id)) return false;
+        ensureRowSnapshot(row);
+        return (
+          shortCode(row.snapshotCode) === shortCode(row.codigo) &&
+          Math.abs(countedUnitsForRow(row) - (Number(row.snapshotUnits) || 0)) < EPSILON
+        );
+      }
+
+      async function limpiarSesionLocal() {
+        if (!state.rows.length) return;
+        const boton = $("clearSessionButton");
+        const pendientes = state.rows.filter(
+          (r) => r.status !== "sent" || getDerived().queuedIds.has(r.id),
+        ).length;
+        const ok = window.confirm(
+          "¿Limpiar la lista de esta sesión?\n\n" +
+            "Solo se quita de la pantalla de este celular. Lo contado queda guardado en la planilla y los totales no cambian.\n" +
+            "Después no vas a poder editar ni borrar esos registros desde la App (sí desde la planilla)." +
+            (pendientes
+              ? "\n\nLos " + pendientes + " registro/s sin enviar se conservan hasta que se envíen."
+              : ""),
+        );
+        if (!ok) return;
+        boton.disabled = true;
+        try {
+          // Con conexión y sin cola, primero se trae el catálogo: así los
+          // registros enviados quedan conciliados y se pueden quitar.
+          if (navigator.onLine && auth.currentUser && !state.queue.length && !state.sending) {
+            await initializeCatalog(true);
+          }
+          const queuedIds = getDerived().queuedIds;
+          const antes = state.rows.length;
+          state.rows = state.rows.filter((r) => !rowSincronizado(r, queuedIds));
+          const quitados = antes - state.rows.length;
+          if (!state.queue.length) state.sessionTombstones = [];
+          if (state.activeEditor && !state.rows.some((r) => r.id === state.activeEditor))
+            state.activeEditor = null;
+          rowHtmlCache.clear();
+          persist();
+          render();
+          purgarFotosHuerfanas();
+          const quedan = state.rows.length;
+          showMessage(
+            "sessionMessage",
+            quitados
+              ? "Sesión limpia: se quitaron " + quitados + " registro/s de la pantalla." +
+                  (quedan ? " Quedan " + quedan + " sin sincronizar; se podrán quitar cuando se envíen." : "")
+              : "No hay registros sincronizados para quitar todavía. Esperá a que se envíen y volvé a intentar.",
+            quitados ? "success" : "warning",
+          );
+          window.setTimeout(() => hideMessage("sessionMessage"), 6000);
+        } finally {
+          boton.disabled = false;
+        }
       }
 
       // ===================== CÁLCULOS DERIVADOS (memorizados) =====================
@@ -7801,6 +7897,8 @@
       });
 
       // Buscador de "Artículos de esta sesión".
+      $("clearSessionButton").addEventListener("click", limpiarSesionLocal);
+
       let sessionSearchTimer = 0;
       $("sessionSearch").addEventListener("input", () => {
         window.clearTimeout(sessionSearchTimer);
