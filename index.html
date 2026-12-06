@@ -3452,7 +3452,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.06-1";
+      const APP_VERSION = "2026.12.06-2";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -5558,15 +5558,16 @@
         }
         const id = makeId();
         const location = $("locationSelect").value;
-        // Artículo fuera del stock cargado (stock 0 o no incluido): se cuenta
-        // en la subfamilia elegida y el servidor lo da de alta con sistema 0.
+        // Artículo fuera del stock disponible: es un sobrante. El servidor toma
+        // descripción y subfamilia del Stock total; la subfamilia elegida solo
+        // se usa si el código no figura en ninguna hoja.
         const enCatalogo = getCatalogItem(code);
         const grupoAlta = !enCatalogo && state.activeGroup ? state.activeGroup : "";
         const item = {
           id,
           codigo: code,
           descripcion: getDescription(code),
-          grupo: enCatalogo ? enCatalogo.grupo || "" : grupoAlta,
+          grupo: enCatalogo ? enCatalogo.grupo || "" : "",
           cantidad: quantity,
           deposito: location,
           createdAt: new Date().toISOString(),
@@ -5592,18 +5593,7 @@
           payloadAlta.observacion = item.observacion;
           payloadAlta.detalle = item.detalle;
         }
-        if (grupoAlta) {
-          payloadAlta.grupo = grupoAlta;
-          // Entrada provisoria: el artículo aparece ya en su grupo con sistema 0.
-          // El próximo catálogo del servidor la reemplaza por la fila real.
-          state.catalog.push({
-            codigo: code, descripcion: "", divisor: 1, familia: "", categoria: grupoAlta,
-            subfamilia: "", grupo: grupoAlta, sis_120: 0, sis_56: 0, sis_ex: 0, sis_total: 0,
-            cont_120: 0, cont_56: 0, cont_ex: 0, cont_total: 0, provisional: true,
-          });
-          rebuildCatalog();
-          persistCatalog();
-        }
+        if (grupoAlta) payloadAlta.grupo = grupoAlta;
 
         state.rows.unshift(item);
         state.queue.push({ id, action: "add", payload: payloadAlta });
@@ -5623,10 +5613,8 @@
         $("itemList").scrollTop = 0; // el artículo nuevo queda a la vista
         state.selectedSuggestion = null;
         $("suggestions").hidden = true;
-        if (grupoAlta) {
-          showMessage("mainMessage", code + " no estaba en el stock cargado: se cuenta en " + grupoAlta + " con stock de sistema 0.", "info");
-        } else if (!enCatalogo && state.catalog.length) {
-          showMessage("mainMessage", code + " no está en el stock cargado. Elegí la subfamilia que estás contando para que se sume a su conteo con stock de sistema 0.", "warning");
+        if (!enCatalogo && state.catalog.length) {
+          showMessage("mainMessage", code + " no está en el stock disponible: se cuenta como sobrante (sistema 0). Su descripción y subfamilia se toman del stock total al actualizar.", "info");
         } else {
           hideMessage("mainMessage");
         }
