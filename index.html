@@ -2007,6 +2007,60 @@
         -webkit-appearance: none;
         margin: 0;
       }
+      /* Partes (bultos) del artículo: aire acondicionado = 2 partes, etc. */
+      .parts-row {
+        display: grid;
+        grid-template-columns: auto minmax(0, 1fr);
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .parts-row[hidden] { display: none; }
+      .parts-row > span {
+        font-size: 14px;
+        font-weight: 700;
+      }
+      .parts-seg {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        justify-self: end;
+        width: min(100%, 220px);
+        height: 44px;
+        overflow: hidden;
+        border: 1.5px solid var(--line);
+        border-radius: 12px;
+        background: var(--field);
+      }
+      .parts-seg button {
+        border: 0;
+        border-left: 1px solid var(--line);
+        background: transparent;
+        color: var(--ink-3);
+        font-size: 16px;
+        font-weight: 750;
+        cursor: pointer;
+      }
+      .parts-seg button:first-child { border-left: 0; }
+      .parts-seg button[aria-checked="true"] {
+        background: var(--accent-soft);
+        color: var(--accent-ink);
+      }
+      .parts-seg button:disabled { opacity: .4; cursor: not-allowed; }
+      .parts-seg button:focus-visible {
+        outline: none;
+        box-shadow: inset 0 0 0 3px var(--focus-ring);
+      }
+      .parts-note {
+        margin-top: 8px;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: var(--amber-soft);
+        color: var(--amber-ink);
+        font-size: 13px;
+        font-weight: 650;
+        line-height: 1.4;
+      }
+      .parts-note[hidden] { display: none; }
       .scan-card .obs-toggle {
         min-height: 44px;
         margin: 10px 0 0;
@@ -2772,6 +2826,16 @@
                 </div>
               </div>
             </div>
+            <div class="parts-row" id="partsRow">
+              <span id="partsLabel">Partes del artículo</span>
+              <div class="parts-seg" id="partsSeg" role="radiogroup" aria-labelledby="partsLabel">
+                <button type="button" role="radio" data-partes="1" aria-checked="true">1</button>
+                <button type="button" role="radio" data-partes="2" aria-checked="false">2</button>
+                <button type="button" role="radio" data-partes="3" aria-checked="false">3</button>
+                <button type="button" role="radio" data-partes="4" aria-checked="false">4</button>
+              </div>
+            </div>
+            <div class="parts-note" id="partsNote" role="status" aria-live="polite" hidden></div>
             <button
               class="obs-toggle"
               id="obsToggle"
@@ -3452,7 +3516,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.06-2";
+      const APP_VERSION = "2026.12.06-3";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -3462,6 +3526,7 @@
         "Outlet",
         "Scrap",
         "Revisar",
+        "Service",
         "Sin etiqueta",
       ]);
       const OBS_DETALLE_MAX = 150;
@@ -3854,6 +3919,9 @@
         rows: [],
         queue: [],
         sessionTombstones: [],
+        // Partes registradas desde este celular (código → divisor) hasta que
+        // el catálogo del servidor las traiga desde la hoja Divisores.
+        divisoresLocales: {},
         sending: false,
         activeEditor: null,
         selectedSuggestion: null,
@@ -4120,6 +4188,7 @@
             rows: state.rows,
             queue: state.queue,
             sessionTombstones: state.sessionTombstones,
+            divisoresLocales: state.divisoresLocales,
             lastSyncAt: state.lastSyncAt,
           };
           if (catalogStoredSeparately) {
@@ -4176,6 +4245,10 @@
             ? saved.sessionTombstones
             : [];
           state.lastSyncAt = saved.lastSyncAt || "";
+          state.divisoresLocales =
+            saved.divisoresLocales && typeof saved.divisoresLocales === "object"
+              ? saved.divisoresLocales
+              : {};
 
           // Formato anterior: catálogo dentro de la clave principal.
           let catalog = Array.isArray(saved.catalog) ? saved.catalog : null;
@@ -4219,6 +4292,7 @@
         state.rows = [];
         state.queue = [];
         state.sessionTombstones = [];
+        state.divisoresLocales = {};
         state.sending = false;
         state.activeEditor = null;
         state.selectedSuggestion = null;
@@ -4251,6 +4325,7 @@
         );
         $("locationCard").dataset.loc = loc;
         $("scanCard").dataset.loc = loc;
+        renderPartes();
         document.querySelectorAll("[data-loc-pick]").forEach((b) => {
           b.setAttribute("aria-checked", String(b.dataset.locPick === loc));
         });
@@ -5477,6 +5552,7 @@
         $("suggestions").hidden = true;
         $("suggestions").innerHTML = "";
         $("qtyInput").focus();
+        renderPartes();
       }
 
       function resolveCode(raw) {
@@ -5511,6 +5587,59 @@
       function validQuantity(raw) {
         const value = Number(String(raw).replace(",", "."));
         return Number.isFinite(value) && value > 0 ? value : null;
+      }
+
+      // ===================== PARTES DEL ARTÍCULO (BULTOS) =====================
+      // Un artículo puede venir en varias partes con el mismo código (ej. aire
+      // acondicionado: unidad interior + exterior = 2). Cada parte escaneada en
+      // un depósito suma 1/N de unidad (hoja Divisores). Si el código ya tiene
+      // divisor, se avisa y queda fijo; si no, el elegido se registra al agregar.
+      // En exhibición se cuenta la unidad completa (como siempre).
+      var partesSel = 1;
+      var partesFijo = false; // true mientras el código actual tiene divisor registrado
+
+      function codigoParaPartes() {
+        const raw = $("codeInput").value;
+        if (
+          state.selectedSuggestion &&
+          normalizeText(raw) === normalizeText(state.selectedSuggestion.codigo)
+        )
+          return state.selectedSuggestion.codigo;
+        const c = shortCode(raw);
+        return /^[A-Z]{2}\d{4}$/.test(c) ? c : "";
+      }
+
+      function renderPartes() {
+        const fila = $("partsRow");
+        if (!fila || !partesSel) return; // aún no inicializado
+        const enEx = $("locationSelect").value === "EX";
+        fila.hidden = enEx;
+        const code = enEx ? "" : codigoParaPartes();
+        const registrado = code ? divisorDe(code) : 1;
+        const fijo = registrado > 1;
+        if (fijo) partesSel = registrado;
+        else if (partesFijo) partesSel = 1; // se dejó un código con divisor
+        partesFijo = fijo;
+        document.querySelectorAll("#partsSeg [data-partes]").forEach((b) => {
+          const n = Number(b.dataset.partes);
+          b.setAttribute("aria-checked", String(n === partesSel));
+          b.disabled = fijo && n !== partesSel;
+        });
+        const nota = $("partsNote");
+        if (enEx || partesSel <= 1) {
+          nota.hidden = true;
+          nota.textContent = "";
+          return;
+        }
+        const qty = Number(String($("qtyInput").value).replace(",", ".")) || 0;
+        const unid = Math.round((qty / partesSel) * 100) / 100;
+        nota.textContent =
+          "⚠ " + (code || "Este artículo") +
+          (fijo ? " tiene " : " se va a registrar con ") + partesSel +
+          " partes: cada parte escaneada suma 1/" + partesSel +
+          " de unidad. Escaneá las " + partesSel + " partes." +
+          (qty ? " Cantidad " + formatNumber(qty) + " = " + formatNumber(unid) + (unid === 1 ? " unidad." : " unidades.") : "");
+        nota.hidden = false;
       }
 
       // ===================== ALTA / EDICIÓN / BAJA =====================
@@ -5563,6 +5692,15 @@
         // se usa si el código no figura en ninguna hoja.
         const enCatalogo = getCatalogItem(code);
         const grupoAlta = !enCatalogo && state.activeGroup ? state.activeGroup : "";
+        // Partes elegidas para un código sin divisor: se registran (acá ya, para
+        // calcular igual que el servidor; allá en Divisores al enviar).
+        const partesAlta =
+          location !== "EX" && partesSel > 1 && divisorDe(code) <= 1 ? partesSel : 0;
+        if (partesAlta) {
+          state.divisoresLocales[code] = partesAlta;
+          invalidateDerived();
+        }
+        const partesArticulo = location !== "EX" ? divisorDe(code) : 1;
         const item = {
           id,
           codigo: code,
@@ -5594,6 +5732,7 @@
           payloadAlta.detalle = item.detalle;
         }
         if (grupoAlta) payloadAlta.grupo = grupoAlta;
+        if (partesAlta) payloadAlta.partes = partesAlta;
 
         state.rows.unshift(item);
         state.queue.push({ id, action: "add", payload: payloadAlta });
@@ -5613,11 +5752,22 @@
         $("itemList").scrollTop = 0; // el artículo nuevo queda a la vista
         state.selectedSuggestion = null;
         $("suggestions").hidden = true;
-        if (!enCatalogo && state.catalog.length) {
-          showMessage("mainMessage", code + " no está en el stock disponible: se cuenta como sobrante (sistema 0). Su descripción y subfamilia se toman del stock total al actualizar.", "info");
-        } else {
-          hideMessage("mainMessage");
+        const avisos = [];
+        if (partesArticulo > 1) {
+          avisos.push(
+            "⚠ " + code + (partesAlta ? " quedó registrado con " : " tiene ") + partesArticulo +
+              " partes: este escaneo suma " + formatNumber(Math.round((quantity / partesArticulo) * 100) / 100) +
+              " de unidad. Escaneá también las otras partes.",
+          );
         }
+        if (!enCatalogo && state.catalog.length) {
+          avisos.push(code + " no está en el stock disponible: se cuenta como sobrante (sistema 0). Su descripción y subfamilia se toman del stock total al actualizar.");
+        }
+        if (avisos.length) showMessage("mainMessage", avisos.join(" "), partesArticulo > 1 ? "warning" : "info");
+        else hideMessage("mainMessage");
+        // Las partes valen para un artículo: el siguiente arranca en 1.
+        partesSel = 1;
+        renderPartes();
         focusCodeInput();
         perfEnd(handle);
         retryQueue();
@@ -5844,6 +5994,17 @@
                 throw new Error(
                   "El servidor no devolvió la fila del artículo.",
                 );
+              }
+
+              // Divisor vigente en la hoja Divisores (puede ser uno que ya
+              // existía): se aplica antes de calcular las unidades confirmadas.
+              const divisorServidor = Number(result.divisor);
+              if (divisorServidor >= 1) {
+                const c = shortCode(op.payload.codigo);
+                state.divisoresLocales[c] = divisorServidor;
+                const entrada = state.catalogByCode.get(c);
+                if (entrada) entrada.divisor = divisorServidor;
+                invalidateDerived();
               }
 
               if (item) {
@@ -6171,12 +6332,16 @@
       function countedUnitsForValues(code, quantityValue, deposito) {
         const quantity = Number(quantityValue) || 0;
         if (deposito === "EX") return quantity;
-        const catalogItem = state.catalogByCode.get(shortCode(code));
-        const divisor = Math.max(
-          Number((catalogItem && catalogItem.divisor) || 1),
-          1,
-        );
-        return quantity / divisor;
+        return quantity / divisorDe(code);
+      }
+
+      /** Partes (bultos) del artículo: Divisores del servidor o, si todavía no llegó, lo registrado acá. */
+      function divisorDe(code) {
+        const c = shortCode(code);
+        const catalogItem = state.catalogByCode.get(c);
+        const delCatalogo = Number(catalogItem && catalogItem.divisor) || 1;
+        if (delCatalogo > 1) return delCatalogo;
+        return Math.max(Number(state.divisoresLocales[c]) || 1, 1);
       }
 
       function countedUnitsForRow(row) {
@@ -7777,6 +7942,7 @@
 
         state.selectedSuggestion = null;
         renderSuggestions();
+        renderPartes();
       });
 
       $("codeInput").addEventListener("keydown", (event) => {
@@ -7802,6 +7968,17 @@
         const button = event.target.closest(".suggestion");
         if (!button) return;
         chooseSuggestion(state.suggestions[Number(button.dataset.index)]);
+      });
+
+      $("qtyInput").addEventListener("input", renderPartes);
+
+      // Partes del artículo: no roban el foco al campo de código (lector).
+      $("partsSeg").addEventListener("pointerdown", (event) => event.preventDefault());
+      $("partsSeg").addEventListener("click", (event) => {
+        const b = event.target.closest("[data-partes]");
+        if (!b || b.disabled) return;
+        partesSel = Number(b.dataset.partes) || 1;
+        renderPartes();
       });
 
       $("qtyInput").addEventListener("keydown", (event) => {
@@ -8037,6 +8214,7 @@
           const paso = Number(boton.dataset.qtyStep);
           const nuevo = actual + paso;
           input.value = String(paso < 0 ? (nuevo >= 1 ? nuevo : actual > 1 ? 1 : actual) : Math.max(1, nuevo));
+          renderPartes();
         });
       });
 
@@ -8133,6 +8311,7 @@
       });
 
       setLocation($("locationSelect").value, { save: false });
+      renderPartes();
       setConnection();
       $("appVersionText").textContent = APP_VERSION;
 
