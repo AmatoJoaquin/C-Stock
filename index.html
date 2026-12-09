@@ -2755,7 +2755,11 @@
         --msg-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E");
       }
 
-      /* Sin conexión: aviso fijo dentro de la captura (F2) */
+      /* Ranura única de estado: un aviso por vez (syncScanStatus) */
+      .message.suppressed {
+        display: none;
+      }
+      /* Sin conexión: neutro, el ámbar queda para lo que pide acción sobre el artículo */
       .scan-alert {
         display: grid;
         grid-template-columns: 20px minmax(0, 1fr);
@@ -2763,10 +2767,10 @@
         align-items: start;
         margin: 0 0 10px;
         padding: 10px 12px;
-        border: 1px solid color-mix(in srgb, var(--amber-ink) 30%, transparent);
+        border: 1px solid var(--line);
         border-radius: 12px;
-        background: var(--amber-soft);
-        color: var(--amber-ink);
+        background: var(--surface-2);
+        color: var(--ink-2);
         font-size: 14px;
         font-weight: 650;
         line-height: 1.35;
@@ -2830,6 +2834,22 @@
         -webkit-box-orient: vertical;
         overflow: hidden;
       }
+      .scan-confirm .scan-confirm-meta {
+        margin-top: 2px;
+        color: var(--green-ink);
+        font-weight: 750;
+      }
+      .scan-confirm-meta:empty {
+        display: none;
+      }
+      /* A los 6 s queda en una línea, con Deshacer, hasta el próximo escaneo */
+      .scan-confirm.compact {
+        padding-top: 4px;
+        padding-bottom: 4px;
+      }
+      .scan-confirm.compact span {
+        display: none;
+      }
       .scan-confirm button {
         min-height: 44px;
         padding: 0 14px;
@@ -2874,6 +2894,37 @@
       .parts-toggle[hidden] {
         display: none;
       }
+      .parts-help {
+        grid-column: 1 / -1;
+        margin: 2px 0 0;
+        color: var(--muted);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      /* Divisor ya registrado: solo se ve el valor fijo (F17) */
+      .parts-seg {
+        grid-template-columns: none;
+        grid-auto-flow: column;
+        grid-auto-columns: minmax(0, 1fr);
+      }
+      .parts-seg button:disabled {
+        display: none;
+      }
+
+      /* Sugerencias como lista navegable con flechas (F10) */
+      .suggestion[aria-selected="true"] {
+        background: var(--accent-soft);
+        box-shadow: inset 3px 0 0 var(--accent);
+      }
+
+      /* Placeholder del campo principal ≥ 4.5:1 (F19) y toques de 48px (F17) */
+      #codeInput::placeholder {
+        color: var(--muted);
+      }
+      #obsChips .chip,
+      #obsDetail {
+        min-height: 48px;
+      }
       .parts-toggle svg {
         width: 18px;
         height: 18px;
@@ -2907,8 +2958,8 @@
         stroke-width: 2.6;
         margin-right: 8px;
       }
-      /* "Agregar" siempre a mano, también con la observación abierta (F8) */
-      .scan-card #addButton {
+      /* "Agregar" fijo solo con la observación abierta: así no tapa nada en reposo */
+      .scan-card:has(#obsPanel:not([hidden])) #addButton {
         position: sticky;
         z-index: 5;
         bottom: calc(var(--nav-h) + var(--sab) + 10px);
@@ -3088,11 +3139,11 @@
               </select>
             </div>
             <div class="ctx-progress">
-              <div class="ctx-bar" id="progressRing" role="img" aria-label="Avance del conteo"><span></span></div>
-              <b id="progressPercent">0%</b>
+              <div class="ctx-bar" id="progressRing" role="progressbar" aria-label="Avance total del conteo" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0"><span></span></div>
+              <b id="progressPercent" aria-hidden="true">0%</b>
             </div>
             <p class="ctx-sub">
-              <span id="progressCodes">0 / 0</span> códigos<span class="ctx-units"> ·
+              Avance total · <span id="progressCodes">0 / 0</span> códigos<span class="ctx-units"> ·
               <span id="progressUnits">0 / 0</span> unidades</span>
             </p>
             <p class="ctx-empty" id="progressEmpty" hidden>
@@ -3127,6 +3178,8 @@
               >
               <span class="loc-banner-change" id="locBannerHint">Cambiar</span>
             </button>
+            <!-- Una sola ranura de estado: se ve lo más importante (error > confirmación > aviso > sin conexión). -->
+            <div class="scan-status" id="scanStatus">
             <div
               id="mainMessage"
               class="message"
@@ -3142,8 +3195,10 @@
               <p role="status" aria-live="polite">
                 <strong id="scanConfirmCode"></strong>
                 <span id="scanConfirmSub"></span>
+                <span class="scan-confirm-meta" id="scanConfirmMeta"></span>
               </p>
               <button type="button" id="scanUndo">Deshacer</button>
+            </div>
             </div>
             <div class="scan-grid-v2">
               <div class="code-wrap">
@@ -3158,8 +3213,12 @@
                   autocapitalize="characters"
                   spellcheck="false"
                   enterkeyhint="done"
+                  role="combobox"
+                  aria-autocomplete="list"
+                  aria-expanded="false"
+                  aria-controls="suggestions"
                 />
-                <div class="suggestions" id="suggestions" hidden></div>
+                <div class="suggestions" id="suggestions" role="listbox" aria-label="Artículos parecidos" hidden></div>
               </div>
               <div class="qty-row">
                 <label for="qtyInput">Cantidad</label>
@@ -3190,6 +3249,7 @@
                 <button type="button" role="radio" data-partes="3" aria-checked="false">3</button>
                 <button type="button" role="radio" data-partes="4" aria-checked="false">4</button>
               </div>
+              <p class="parts-help">Para artículos que vienen en varios bultos con el mismo código (ej. aire split: 2). Cada parte suma 1/N de unidad.</p>
             </div>
             <div class="parts-note" id="partsNote" role="status" aria-live="polite" hidden></div>
             <button
@@ -3234,9 +3294,7 @@
                 </div>
               </div>
               <p class="helper" style="margin-bottom: 0">
-                Se aplica solo a este escaneo (hasta 3 fotos). Después de agregarlo
-                se limpia para no marcar el siguiente artículo por error. No
-                cambia la cantidad contada.
+                Solo para este escaneo · hasta 3 fotos. No cambia la cantidad.
               </p>
             </div>
             <button class="btn btn-primary" id="addButton" type="button">
@@ -3872,7 +3930,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-1";
+      const APP_VERSION = "2026.12.09-2";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -4891,6 +4949,7 @@
         if (!el) return;
         el.textContent = text;
         el.className = "message show " + type;
+        if (id === "mainMessage") syncScanStatus();
       }
 
       function hideMessage(id) {
@@ -4898,6 +4957,25 @@
         if (!el) return;
         el.textContent = "";
         el.className = "message";
+        if (id === "mainMessage") syncScanStatus();
+      }
+
+      /**
+       * Escanear tiene una sola ranura de estado sobre el campo de código.
+       * Se ve lo más importante: error > confirmación del escaneo > aviso > sin conexión.
+       */
+      function syncScanStatus() {
+        const msg = $("mainMessage");
+        const confirm = $("scanConfirm");
+        const offline = $("offlineStrip");
+        if (!msg || !confirm || !offline) return;
+        const hayMsg = msg.classList.contains("show");
+        const esError = hayMsg && msg.classList.contains("error");
+        const hayConfirm = confirm.dataset.on === "1";
+        const hayOffline = offline.dataset.on === "1";
+        msg.classList.toggle("suppressed", hayMsg && !esError && hayConfirm);
+        confirm.hidden = !hayConfirm || esError;
+        offline.hidden = !hayOffline || hayMsg || hayConfirm;
       }
 
       function setConnection() {
@@ -4933,8 +5011,9 @@
         } else if (pend && state.lastError && !state.sending) {
           text = (pend === 1 ? "1 operación sin enviar. " : formatNumber(pend) + " operaciones sin enviar. ") + state.lastError;
         }
-        el.hidden = !text;
+        el.dataset.on = text ? "1" : "";
         if ($("offlineStripText").textContent !== text) $("offlineStripText").textContent = text;
+        syncScanStatus();
       }
 
       /** Aplica una respuesta del servidor que trae el catálogo. */
@@ -5886,6 +5965,7 @@
           (code.length === 6 && /^[A-Z]{2}\d{4}$/.test(code))
         ) {
           box.hidden = true;
+          input.setAttribute("aria-expanded", "false");
           box.innerHTML = "";
           state.selectedSuggestion = null;
           state.suggestions = [];
@@ -5897,16 +5977,20 @@
         state.suggestions = found;
         if (!found.length) {
           box.hidden = true;
+          input.setAttribute("aria-expanded", "false");
           box.innerHTML = "";
           state.selectedSuggestion = null;
           perfEnd(handle);
           return;
         }
 
+        state.suggestIndex = -1;
         box.innerHTML = found
           .map(
             (item, index) =>
-              '<button class="suggestion" type="button" data-index="' +
+              '<button class="suggestion" type="button" role="option" aria-selected="false" tabindex="-1" id="sug-' +
+              index +
+              '" data-index="' +
               index +
               '"><strong>' +
               escapeHtml(item.codigo) +
@@ -5917,7 +6001,19 @@
           )
           .join("");
         box.hidden = false;
+        input.setAttribute("aria-expanded", "true");
         perfEnd(handle);
+      }
+
+      /** Resalta una sugerencia (flechas del teclado o del lector). */
+      function highlightSuggestion(index) {
+        const opciones = $("suggestions").querySelectorAll(".suggestion");
+        if (!opciones.length) return;
+        const i = (index + opciones.length) % opciones.length;
+        state.suggestIndex = i;
+        opciones.forEach((b, n) => b.setAttribute("aria-selected", String(n === i)));
+        opciones[i].scrollIntoView({ block: "nearest" });
+        $("codeInput").setAttribute("aria-activedescendant", opciones[i].id);
       }
 
       function chooseSuggestion(item) {
@@ -5926,7 +6022,12 @@
         $("codeInput").value = item.codigo;
         $("suggestions").hidden = true;
         $("suggestions").innerHTML = "";
-        $("qtyInput").focus();
+        $("codeInput").setAttribute("aria-expanded", "false");
+        $("codeInput").removeAttribute("aria-activedescendant");
+        // El foco vuelve al código (nunca a Cantidad): un escaneo que llegue
+        // después reemplaza el texto en vez de cargarse como cantidad.
+        $("codeInput").focus();
+        $("codeInput").select();
         renderPartes();
       }
 
@@ -5959,9 +6060,13 @@
         return state.catalogByCode.get(code) || null;
       }
 
+      const CANTIDAD_MAX = 9999;
+      const CANTIDAD_CONFIRMAR = 50;
+
       function validQuantity(raw) {
         const value = Number(String(raw).replace(",", "."));
-        return Number.isFinite(value) && value > 0 ? value : null;
+        // Tope: un código de barras que cae en Cantidad no se carga como unidades.
+        return Number.isFinite(value) && value > 0 && value <= CANTIDAD_MAX ? value : null;
       }
 
       // ===================== PARTES DEL ARTÍCULO (BULTOS) =====================
@@ -6014,7 +6119,7 @@
         const qty = Number(String($("qtyInput").value).replace(",", ".")) || 0;
         const unid = Math.round((qty / partesSel) * 100) / 100;
         nota.textContent =
-          "⚠ " + (code || "Este artículo") +
+          (code || "Este artículo") +
           (fijo ? " tiene " : " se va a registrar con ") + partesSel +
           " partes: cada parte escaneada suma 1/" + partesSel +
           " de unidad. Escaneá las " + partesSel + " partes." +
@@ -6050,9 +6155,17 @@
         if (!quantity) {
           showMessage(
             "mainMessage",
-            "La cantidad debe ser un número mayor que cero.",
+            "La cantidad tiene que ser un número entre 0 y " + formatNumber(CANTIDAD_MAX) +
+              ". Si se escaneó un código en Cantidad, corregilo y volvé a agregar.",
             "error",
           );
+          $("qtyInput").focus();
+          return;
+        }
+        if (
+          quantity > CANTIDAD_CONFIRMAR &&
+          !window.confirm("¿Cargar " + formatNumber(quantity) + " unidades de " + code + "?")
+        ) {
           $("qtyInput").focus();
           return;
         }
@@ -6132,20 +6245,9 @@
         $("itemList").scrollTop = 0; // el artículo nuevo queda a la vista
         state.selectedSuggestion = null;
         $("suggestions").hidden = true;
-        const avisos = [];
-        if (partesArticulo > 1) {
-          avisos.push(
-            "⚠ " + code + (partesAlta ? " quedó registrado con " : " tiene ") + partesArticulo +
-              " partes: este escaneo suma " + formatNumber(Math.round((quantity / partesArticulo) * 100) / 100) +
-              " de unidad. Escaneá también las otras partes.",
-          );
-        }
-        if (!enCatalogo && state.catalog.length) {
-          avisos.push(code + " no está en el stock disponible: se cuenta como sobrante (sistema 0). Su descripción y subfamilia se toman del stock total al actualizar.");
-        }
-        if (avisos.length) showMessage("mainMessage", avisos.join(" "), partesArticulo > 1 ? "warning" : "info");
-        else hideMessage("mainMessage");
-        mostrarConfirmacion(item);
+        // Partes y sobrante se informan en la confirmación del escaneo.
+        hideMessage("mainMessage");
+        mostrarConfirmacion(item, partesArticulo);
         // Las partes valen para un artículo: el siguiente arranca en 1.
         partesSel = 1;
         partsOpen = false;
@@ -6907,6 +7009,7 @@
           $("progressPercent").textContent = "0%";
           $("progressBar").style.width = "0%";
           $("progressRing").style.setProperty("--p", "0");
+          $("progressRing").setAttribute("aria-valuenow", "0");
           $("progressNote").textContent =
             "Todavía no hay artículos importados para este grupo. Importá StockDisponible desde el menú de la planilla.";
           return;
@@ -6931,10 +7034,7 @@
         $("progressPercent").textContent = Math.floor(percent) + "%";
         $("progressBar").style.width = percent + "%";
         $("progressRing").style.setProperty("--p", String(percent));
-        $("progressRing").setAttribute(
-          "aria-label",
-          "Avance del conteo: " + formatNumber(percent) + "%",
-        );
+        $("progressRing").setAttribute("aria-valuenow", String(Math.floor(percent)));
         $("progressNote").textContent =
           (state.activeGroup
             ? "Grupo: " + state.activeGroup + ". "
@@ -7166,6 +7266,9 @@
               escapeHtml(item.codigo) +
               '</div><strong class="item-qty">× ' +
               escapeHtml(formatNumber(item.cantidad)) +
+              (item.deposito !== "EX" && divisorDe(item.codigo) > 1
+                ? escapeHtml(" de " + divisorDe(item.codigo) + " partes")
+                : "") +
               '</strong><div class="item-desc">' +
               escapeHtml(item.descripcion || "Descripción no encontrada en el catálogo") +
               '</div><div class="item-meta"><span class="tag">' +
@@ -7320,31 +7423,50 @@
       function ocultarConfirmacion() {
         window.clearTimeout(confirmTimer);
         confirmId = "";
-        $("scanConfirm").hidden = true;
+        $("scanConfirm").dataset.on = "";
+        syncScanStatus();
       }
 
-      function mostrarConfirmacion(item) {
+      /** Texto de partes: "Parte 1 de 2: falta 1" o "Unidad completa". */
+      function textoPartes(totalPartes, n) {
+        const completas = Math.floor(totalPartes / n);
+        const resto = totalPartes % n;
+        const unidades = completas + (completas === 1 ? " unidad completa" : " unidades completas");
+        if (!resto) return completas === 1 ? "Unidad completa" : "Unidad completa · " + unidades + " en total";
+        return "Parte " + resto + " de " + n + ": falta " + (n - resto) + (completas ? " · " + unidades : "");
+      }
+
+      function mostrarConfirmacion(item, partes = 1) {
+        const loc = ubicacion(item.deposito).codigo;
         const iguales = state.rows.filter(
           (r) => shortCode(r.codigo) === shortCode(item.codigo) && r.deposito === item.deposito,
         );
         const total = iguales.reduce((t, r) => t + (Number(r.cantidad) || 0), 0);
+        const cant = formatNumber(item.cantidad);
         $("scanConfirmCode").textContent =
-          item.codigo + " × " + formatNumber(item.cantidad) + " · " + ubicacion(item.deposito).codigo;
+          item.codigo + " × " + cant + (partes > 1 ? (item.cantidad === 1 ? " parte" : " partes") : "") + " · " + loc;
         $("scanConfirmSub").textContent =
-          iguales.length > 1
-            ? "Escaneo " + iguales.length + " de este código acá · total " + formatNumber(total)
-            : item.descripcion || "No está en el catálogo: se cuenta como sobrante.";
+          item.descripcion || "No está en el stock de esta sucursal: queda como sobrante.";
+        let meta = partes > 1
+          ? textoPartes(total, partes)
+          : iguales.length > 1
+            ? iguales.length + ".º escaneo en " + loc + " · total " + formatNumber(total)
+            : "";
+        if (!navigator.onLine) meta += (meta ? " · " : "") + "guardado en el celular";
+        $("scanConfirmMeta").textContent = meta;
         const box = $("scanConfirm");
-        box.hidden = false;
-        box.classList.remove("in");
+        box.dataset.on = "1";
+        box.classList.remove("in", "compact");
         void box.offsetWidth; // reinicia la animación
         box.classList.add("in");
         try {
           if (navigator.vibrate) navigator.vibrate(30);
         } catch (_) {}
         confirmId = item.id;
+        syncScanStatus();
+        // Queda hasta el próximo escaneo; a los 6 s se achica a una línea.
         window.clearTimeout(confirmTimer);
-        confirmTimer = window.setTimeout(ocultarConfirmacion, 6000);
+        confirmTimer = window.setTimeout(() => box.classList.add("compact"), 6000);
       }
 
       function focusCodeInput() {
@@ -8367,26 +8489,31 @@
       $("codeInput").addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          // Propuesta: solo se agrega solo si no hay dudas (código exacto o una
-          // única sugerencia). Con varias, Enter elige la primera y pasa a Cantidad.
+          // Solo se agrega solo si no hay dudas: código exacto o una única
+          // sugerencia. Con varias, Enter elige la resaltada (o resalta la primera).
           const visibles = $("suggestions").hidden ? [] : state.suggestions;
           const exacto = state.catalogByCode.get(normalizeCode($("codeInput").value));
           if (!visibles.length || exacto) {
             addItem();
+          } else if (state.suggestIndex >= 0) {
+            chooseSuggestion(visibles[state.suggestIndex]);
           } else if (visibles.length === 1) {
             chooseSuggestion(visibles[0]);
             addItem();
           } else {
-            chooseSuggestion(visibles[0]);
+            highlightSuggestion(0);
             showMessage(
               "mainMessage",
-              "Hay " + visibles.length + " artículos parecidos: se eligió " + visibles[0].codigo +
-                ". Revisalo y tocá Agregar (o Enter en Cantidad).",
+              "Hay " + visibles.length + " artículos parecidos. Elegí uno con ↑ ↓ y Enter, o tocalo.",
               "info",
             );
           }
+        } else if ((event.key === "ArrowDown" || event.key === "ArrowUp") && !$("suggestions").hidden) {
+          event.preventDefault();
+          highlightSuggestion((state.suggestIndex ?? -1) + (event.key === "ArrowDown" ? 1 : -1));
         } else if (event.key === "Escape") {
           $("suggestions").hidden = true;
+          $("codeInput").setAttribute("aria-expanded", "false");
         }
       });
 
@@ -8417,8 +8544,12 @@
         showMessage("mainMessage", "Se quitó " + item.codigo + " × " + formatNumber(item.cantidad) + ". Escaneá de nuevo si hace falta.", "info");
         focusCodeInput();
       });
+      let codigoAnterior = "";
       $("codeInput").addEventListener("input", () => {
-        if ($("codeInput").value.length === 1) hideMessage("mainMessage");
+        const valor = $("codeInput").value;
+        // Un código nuevo (tipeado, pegado o del lector) borra el aviso anterior.
+        if (!codigoAnterior || Math.abs(valor.length - codigoAnterior.length) > 1) hideMessage("mainMessage");
+        codigoAnterior = valor;
       });
 
       // Partes del artículo: no roban el foco al campo de código (lector).
