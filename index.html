@@ -3930,7 +3930,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-2";
+      const APP_VERSION = "2026.12.09-3";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -5251,7 +5251,8 @@
           }
           return "ok";
         } catch (error) {
-          if (!error.serverRejected) throw error; // sin red: se reintenta después
+          // Sin red o planilla ocupada: se reintenta después.
+          if (!error.serverRejected || error.codigo === "OCUPADO") throw error;
           // El servidor la rechazó (por ejemplo, más de 3 fotos): no se traba la cola.
           showMessage("mainMessage", "Una foto no se pudo guardar: " + error.message, "warning");
           return "descartada";
@@ -6386,6 +6387,27 @@
         });
       }
 
+      /** Saca de la cola una operación que la planilla rechaza siempre y lo avisa en Sesión. */
+      function descartarOpRechazada(op, item, motivo) {
+        // Si el alta no entró, lo que dependía de ella (edición, baja, fotos) tampoco puede.
+        state.queue = op.action === "add"
+          ? state.queue.filter((next) => next.id !== op.id)
+          : state.queue.filter((next) => next !== op);
+        if (item) {
+          item.status = "error";
+          item.syncError = motivo || "La planilla rechazó el cambio.";
+        }
+        const codigo = (item && item.codigo) || op.codigo || (op.payload && op.payload.codigo) || "";
+        showMessage(
+          "mainMessage",
+          "La planilla no aceptó " + (codigo || "un cambio") + ": " + (motivo || "rechazado") +
+            " Quedó marcado en Sesión: revisalo o borralo y escanealo de nuevo.",
+          "error",
+        );
+        persist();
+        render();
+      }
+
       async function retryQueue() {
         if (
           !auth.currentUser ||
@@ -6467,6 +6489,18 @@
                   "warning",
                 );
                 continue;
+              }
+              // Rechazo propio de esta operación (fila de otro registro, dato
+              // inválido): reintentarlo no lo arregla y trabaría toda la cola.
+              // Se descarta al 3.er rechazo; los errores pasajeros se recuperan antes.
+              if (error.codigo === "RECHAZADA") {
+                op.rechazos = (op.rechazos || 0) + 1;
+                if (op.rechazos >= 3) {
+                  descartarOpRechazada(op, item, error.message);
+                  processed++;
+                  continue;
+                }
+                persist();
               }
               throw error;
             }
@@ -6575,7 +6609,9 @@
               purgarFotosHuerfanas();
               const texto = "Sincronizado con la planilla.";
               // Propuesta: con la confirmación del escaneo a la vista, no se repite el verde.
-              if ($("scanConfirm").hidden) showMessage("mainMessage", texto, "success");
+              // Tampoco tapa un error (por ejemplo, un cambio que la planilla no aceptó).
+              if ($("scanConfirm").hidden && !$("mainMessage").classList.contains("error"))
+                showMessage("mainMessage", texto, "success");
               window.setTimeout(() => {
                 if ($("mainMessage").textContent === texto)
                   hideMessage("mainMessage");
@@ -6592,6 +6628,15 @@
       function updateItem(id, codeRaw, quantityRaw, obs) {
         const item = state.rows.find((row) => row.id === id);
         if (!item) return;
+
+        if (item.status === "error" && !item.remote) {
+          showMessage(
+            "mainMessage",
+            "Este artículo no se guardó en la planilla: borralo y escanealo de nuevo.",
+            "error",
+          );
+          return;
+        }
 
         const code = resolveCode(codeRaw);
         const quantity = validQuantity(quantityRaw);
@@ -7223,7 +7268,9 @@
               <span class="tag">${escapeHtml(locationLabel(item.deposito))}</span>
               ${item.grupo ? `<span class="tag">${escapeHtml(item.grupo)}</span>` : ""}
               ${obsEtiquetas(item).map((t) => `<span class="tag obs">⚑ ${escapeHtml(t)}</span>`).join("")}
-              <span class="tag ${pending ? "pending" : "sent"}">${pending ? "◷ Pendiente de envío" : "✓ Enviado"}</span>
+              ${item.status === "error"
+                ? `<span class="tag pending" title="${escapeHtml(item.syncError || "")}">⚠ No se guardó: ${escapeHtml(item.syncError || "rechazado")}</span>`
+                : `<span class="tag ${pending ? "pending" : "sent"}">${pending ? "◷ Pendiente de envío" : "✓ Enviado"}</span>`}
             </div>
             ${item.detalle ? `<div class="obs-note">${escapeHtml(item.detalle)}</div>` : ""}
             ${fotosItemHtml(item)}

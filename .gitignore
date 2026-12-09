@@ -1,0 +1,6 @@
+# Planillas reales con datos de la empresa: nunca al repo público.
+*.xlsx
+# Copias de demostración locales.
+preview-escaneo/
+# Estado local de herramientas.
+.impeccable/
