@@ -2602,6 +2602,340 @@
       .adm-estado { font-size: 12px; font-weight: 800; }
       .adm-estado.on { color: var(--success, #17613b); }
       .adm-estado.off { color: var(--muted); }
+
+      /* =====================================================================
+         PROPUESTA · VISTA ESCANEAR (crítica 2026-12-09)
+         Un solo bloque con la versión final de la vista: gana a las capas
+         anteriores. Si se adopta, las reglas viejas de #viewScan se borran.
+         ===================================================================== */
+
+      /* Contraste del botón principal ≥ 4.5:1 también en oscuro (F16) */
+      :root[data-theme="dark"] {
+        --btn-primary: #187a47;
+      }
+      :root[data-theme="dark"] .btn-primary.with-obs {
+        background: #8c5d08;
+      }
+
+      /* Superficies del navegador con la paleta (polish) */
+      ::selection {
+        background: var(--accent-soft);
+        color: var(--ink);
+      }
+      #viewScan button:focus-visible {
+        outline: 3px solid var(--focus);
+        outline-offset: 2px;
+      }
+
+      /* Tira de ubicación: única señal de "dónde cuento" (F11). Destella al cambiar. */
+      .loc-seg.flash {
+        animation: loc-flash 0.7s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+
+      /* Grupo + avance: barra fina con porcentaje en lugar del anillo (F14) */
+      .ctx-card {
+        padding: 12px;
+      }
+      .ctx {
+        grid-template-columns: minmax(0, 1fr);
+      }
+      .ctx-progress {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        align-items: center;
+        gap: 10px;
+        margin-top: 10px;
+      }
+      .ctx-bar {
+        --p: 0;
+        height: 8px;
+        overflow: hidden;
+        border-radius: 999px;
+        background: var(--track);
+      }
+      .ctx-bar span {
+        display: block;
+        width: calc(var(--p) * 1%);
+        height: 100%;
+        border-radius: inherit;
+        background: var(--green);
+        transition: width 0.5s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      .ctx-progress b {
+        min-width: 3.5ch;
+        color: var(--ink);
+        font-size: 15px;
+        font-weight: 850;
+        text-align: right;
+        font-variant-numeric: tabular-nums;
+      }
+      .ctx-sub {
+        margin: 4px 0 0;
+        font-variant-numeric: tabular-nums;
+      }
+      .ctx-empty {
+        margin: 8px 0 0;
+        padding: 9px 11px;
+        border-radius: 10px;
+        background: var(--info-soft);
+        color: var(--info-ink);
+        font-size: 13px;
+        line-height: 1.4;
+      }
+      .ctx-empty[hidden] {
+        display: none;
+      }
+      /* Pantallas bajas: se conserva el avance corto en códigos (F9) */
+      @media (max-height: 700px) {
+        .ctx-sub {
+          display: block;
+        }
+        .ctx-units {
+          display: none;
+        }
+      }
+
+      /* Tarjeta de captura: borde completo con el color de la ubicación, sin barra
+         de un solo lado; el campo de código lleva ese mismo color. */
+      .scan-card {
+        border: 1.5px solid color-mix(in srgb, var(--loc) 38%, var(--card-border));
+        border-top-width: 1.5px;
+      }
+      #codeInput {
+        border-color: color-mix(in srgb, var(--loc) 55%, var(--line));
+        caret-color: var(--loc);
+        font-size: 18px;
+        font-weight: 750;
+        letter-spacing: 0.02em;
+      }
+      #codeInput:focus {
+        border-color: var(--loc);
+        box-shadow: 0 0 0 3px color-mix(in srgb, var(--loc) 22%, transparent);
+      }
+
+      /* Sugerencias: el código manda, la descripción acompaña (F10) */
+      .suggestion strong {
+        font-size: 16px;
+        font-weight: 800;
+        letter-spacing: 0.01em;
+        font-variant-numeric: tabular-nums;
+      }
+      .suggestion small {
+        margin-top: 3px;
+        font-size: 13px;
+      }
+
+      /* Mensajes con ícono por tipo, no solo color (F15) */
+      .message.show {
+        display: grid;
+        grid-template-columns: 18px minmax(0, 1fr);
+        gap: 8px;
+        align-items: start;
+        font-size: 13px;
+      }
+      .message.show::before {
+        content: "";
+        width: 18px;
+        height: 18px;
+        margin-top: 1px;
+        background: currentColor;
+        -webkit-mask: var(--msg-ico) center / contain no-repeat;
+        mask: var(--msg-ico) center / contain no-repeat;
+      }
+      .message.info {
+        --msg-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='M12 11v5M12 8h.01'/%3E%3C/svg%3E");
+      }
+      .message.success {
+        --msg-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.4' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+      }
+      .message.warning {
+        --msg-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3 2 20h20L12 3Z'/%3E%3Cpath d='M12 10v4M12 17h.01'/%3E%3C/svg%3E");
+      }
+      .message.error {
+        --msg-ico: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2.2' stroke-linecap='round'%3E%3Ccircle cx='12' cy='12' r='9'/%3E%3Cpath d='m15 9-6 6M9 9l6 6'/%3E%3C/svg%3E");
+      }
+
+      /* Sin conexión: aviso fijo dentro de la captura (F2) */
+      .scan-alert {
+        display: grid;
+        grid-template-columns: 20px minmax(0, 1fr);
+        gap: 9px;
+        align-items: start;
+        margin: 0 0 10px;
+        padding: 10px 12px;
+        border: 1px solid color-mix(in srgb, var(--amber-ink) 30%, transparent);
+        border-radius: 12px;
+        background: var(--amber-soft);
+        color: var(--amber-ink);
+        font-size: 14px;
+        font-weight: 650;
+        line-height: 1.35;
+      }
+      .scan-alert[hidden] {
+        display: none;
+      }
+      .scan-alert p {
+        margin: 0;
+      }
+      .scan-alert svg,
+      .scan-confirm > svg {
+        width: 20px;
+        height: 20px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Confirmación del escaneo con Deshacer (F1, F3, F13) */
+      .scan-confirm {
+        display: grid;
+        grid-template-columns: 22px minmax(0, 1fr) auto;
+        gap: 10px;
+        align-items: center;
+        margin: 0 0 10px;
+        padding: 8px 8px 8px 12px;
+        border-radius: 12px;
+        background: var(--green-soft);
+        color: var(--green-ink);
+      }
+      .scan-confirm[hidden] {
+        display: none;
+      }
+      .scan-confirm > svg {
+        width: 22px;
+        height: 22px;
+        stroke-width: 2.6;
+      }
+      .scan-confirm p {
+        min-width: 0;
+        margin: 0;
+        line-height: 1.3;
+      }
+      .scan-confirm strong {
+        display: block;
+        font-size: 16px;
+        font-weight: 850;
+        font-variant-numeric: tabular-nums;
+        overflow-wrap: anywhere;
+      }
+      .scan-confirm span {
+        display: block;
+        font-size: 13px;
+        font-weight: 600;
+        color: var(--ink-2);
+        display: -webkit-box;
+        -webkit-line-clamp: 2;
+        -webkit-box-orient: vertical;
+        overflow: hidden;
+      }
+      .scan-confirm button {
+        min-height: 44px;
+        padding: 0 14px;
+        border: 1.5px solid currentColor;
+        border-radius: 10px;
+        background: var(--surface);
+        color: inherit;
+        font-size: 14px;
+        font-weight: 800;
+        cursor: pointer;
+      }
+      .scan-confirm.in {
+        animation: scan-ok 0.6s cubic-bezier(0.16, 1, 0.3, 1);
+      }
+      @keyframes scan-ok {
+        0% {
+          transform: translateY(-3px);
+          box-shadow: 0 0 0 0 color-mix(in srgb, var(--green) 45%, transparent);
+        }
+        100% {
+          transform: none;
+          box-shadow: 0 0 0 10px transparent;
+        }
+      }
+
+      /* Partes a pedido (F6) */
+      .parts-toggle {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 6px;
+        padding: 0 4px;
+        border: 0;
+        background: none;
+        color: var(--ink-2);
+        font-size: 14px;
+        font-weight: 700;
+        cursor: pointer;
+      }
+      .parts-toggle[hidden] {
+        display: none;
+      }
+      .parts-toggle svg {
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+
+      /* Observación y botón principal con íconos dibujados */
+      .obs-toggle-label {
+        display: inline-flex;
+        align-items: center;
+        gap: 8px;
+      }
+      .obs-toggle-label svg,
+      .btn-ico {
+        flex: none;
+        width: 18px;
+        height: 18px;
+        fill: none;
+        stroke: currentColor;
+        stroke-width: 2.2;
+        stroke-linecap: round;
+        stroke-linejoin: round;
+      }
+      .btn-ico {
+        width: 20px;
+        height: 20px;
+        stroke-width: 2.6;
+        margin-right: 8px;
+      }
+      /* "Agregar" siempre a mano, también con la observación abierta (F8) */
+      .scan-card #addButton {
+        position: sticky;
+        z-index: 5;
+        bottom: calc(var(--nav-h) + var(--sab) + 10px);
+      }
+      body.kb .scan-card #addButton {
+        bottom: 10px;
+      }
+
+      /* Últimos escaneos: código legible y alineado */
+      #recentCard .list-head h2 {
+        font-size: 17px;
+      }
+      #recentCard .item-code,
+      #recentCard .item-qty {
+        font-size: 17px;
+        font-variant-numeric: tabular-nums;
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .scan-confirm.in,
+        .loc-seg.flash {
+          animation: none;
+        }
+        .ctx-bar span {
+          transition: none;
+        }
+      }
     </style>
   </head>
   <body>
@@ -2752,13 +3086,17 @@
               <select class="field" id="groupSelect" aria-label="Grupo que estás contando">
                 <option value="">Todos los grupos</option>
               </select>
-              <div class="ring" id="progressRing" role="img" aria-label="Avance del conteo">
-                <b id="progressPercent">0%</b>
-              </div>
+            </div>
+            <div class="ctx-progress">
+              <div class="ctx-bar" id="progressRing" role="img" aria-label="Avance del conteo"><span></span></div>
+              <b id="progressPercent">0%</b>
             </div>
             <p class="ctx-sub">
-              <span id="progressCodes">0 / 0</span> códigos ·
-              <span id="progressUnits">0 / 0</span> unidades
+              <span id="progressCodes">0 / 0</span> códigos<span class="ctx-units"> ·
+              <span id="progressUnits">0 / 0</span> unidades</span>
+            </p>
+            <p class="ctx-empty" id="progressEmpty" hidden>
+              Todavía no hay artículos importados para este grupo. Importá StockDisponible desde el menú de la planilla.
             </p>
             <!-- Se conservan por compatibilidad con la lógica (no se muestran). -->
             <span id="activeGroupTitle" hidden></span>
@@ -2775,11 +3113,13 @@
           >
             <h2 id="scanTitle" hidden>Escanear o cargar artículo</h2>
             <!-- Ubicación activa con su color. Tocar lleva a los botones de ubicación. -->
+            <!-- Propuesta: la tira de ubicación ya muestra dónde se cuenta; el banner queda oculto (la lógica lo sigue usando). -->
             <button
               class="loc-banner"
               id="locBanner"
               type="button"
               aria-describedby="locBannerHint"
+              hidden
             >
               <span class="loc-banner-label">Contando en</span>
               <strong class="loc-banner-text" id="locBannerText"
@@ -2793,6 +3133,18 @@
               role="status"
               aria-live="polite"
             ></div>
+            <div class="scan-alert" id="offlineStrip" role="status" aria-live="polite" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M2 8.8a15 15 0 0 1 4.2-2.6M10.7 5.1A15 15 0 0 1 22 8.8M5 12.5a10 10 0 0 1 3.4-2M15.5 10.6A10 10 0 0 1 19 12.5M8.5 16a5 5 0 0 1 7 0M12 20h.01M3 3l18 18" /></svg>
+              <p id="offlineStripText"></p>
+            </div>
+            <div class="scan-confirm" id="scanConfirm" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 6 9 17l-5-5" /></svg>
+              <p role="status" aria-live="polite">
+                <strong id="scanConfirmCode"></strong>
+                <span id="scanConfirmSub"></span>
+              </p>
+              <button type="button" id="scanUndo">Deshacer</button>
+            </div>
             <div class="scan-grid-v2">
               <div class="code-wrap">
                 <svg class="code-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 7V5a2 2 0 0 1 2-2h2M17 3h2a2 2 0 0 1 2 2v2M21 17v2a2 2 0 0 1-2 2h-2M7 21H5a2 2 0 0 1-2-2v-2M7 8v8M11 8v8M15 8v8M18 8v8" /></svg>
@@ -2826,7 +3178,11 @@
                 </div>
               </div>
             </div>
-            <div class="parts-row" id="partsRow">
+            <button class="parts-toggle" id="partsToggle" type="button" aria-expanded="false" aria-controls="partsRow">
+              <span>¿Viene en varias partes?</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </button>
+            <div class="parts-row" id="partsRow" hidden>
               <span id="partsLabel">Partes del artículo</span>
               <div class="parts-seg" id="partsSeg" role="radiogroup" aria-labelledby="partsLabel">
                 <button type="button" role="radio" data-partes="1" aria-checked="true">1</button>
@@ -2843,7 +3199,7 @@
               aria-expanded="false"
               aria-controls="obsPanel"
             >
-              <span>⚑ Agregar observación (opcional)</span
+              <span class="obs-toggle-label"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 21V4M5 4h11l-2 4 2 4H5" /></svg>Agregar observación (opcional)</span
               ><span class="obs-count" id="obsCount" hidden></span>
             </button>
             <div class="obs-panel" id="obsPanel" hidden>
@@ -2884,7 +3240,7 @@
               </p>
             </div>
             <button class="btn btn-primary" id="addButton" type="button">
-              ＋ Agregar artículo
+              <svg class="btn-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg><span class="btn-label">Agregar artículo</span>
             </button>
           </section>
 
@@ -3516,7 +3872,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.06-3";
+      const APP_VERSION = "2026.12.09-1";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -3569,7 +3925,7 @@
           !n && !nFotos && obsDraft.detalle ? "con detalle" : "",
         ].filter(Boolean).join(" · ");
         const boton = document.getElementById("addButton");
-        boton.textContent = hayObs ? "＋ Agregar con observación" : "＋ Agregar artículo";
+        boton.querySelector(".btn-label").textContent = hayObs ? "Agregar con observación" : "Agregar artículo";
         boton.classList.toggle("with-obs", hayObs);
       }
 
@@ -4337,7 +4693,7 @@
           }
         }
         if (changed && options.flash) {
-          const banner = $("locBanner");
+          const banner = $("locationCard"); // propuesta: destella la tira de ubicación
           banner.classList.remove("flash");
           void banner.offsetWidth; // reinicia la animación
           banner.classList.add("flash");
@@ -4560,6 +4916,25 @@
         if (pending && auth.currentUser) text += " · " + pending + " pend.";
         $("connectionText").textContent = text;
         badge.title = text;
+        renderOfflineStrip();
+      }
+
+      /** Propuesta: aviso fijo dentro de Escanear cuando lo cargado queda en el celular. */
+      function renderOfflineStrip() {
+        const el = $("offlineStrip");
+        if (!el) return;
+        const pend = state.queue.length;
+        const ops = pend === 1 ? "1 operación guardada" : formatNumber(pend) + " operaciones guardadas";
+        let text = "";
+        if (!navigator.onLine) {
+          text = pend
+            ? "Sin conexión · " + ops + " en este celular. Se envían solas cuando vuelva la señal."
+            : "Sin conexión. Lo que cargues queda en este celular y se envía solo cuando vuelva la señal.";
+        } else if (pend && state.lastError && !state.sending) {
+          text = (pend === 1 ? "1 operación sin enviar. " : formatNumber(pend) + " operaciones sin enviar. ") + state.lastError;
+        }
+        el.hidden = !text;
+        if ($("offlineStripText").textContent !== text) $("offlineStripText").textContent = text;
       }
 
       /** Aplica una respuesta del servidor que trae el catálogo. */
@@ -5597,6 +5972,7 @@
       // En exhibición se cuenta la unidad completa (como siempre).
       var partesSel = 1;
       var partesFijo = false; // true mientras el código actual tiene divisor registrado
+      var partsOpen = false; // propuesta: el operario abrió "¿Viene en varias partes?"
 
       function codigoParaPartes() {
         const raw = $("codeInput").value;
@@ -5620,6 +5996,10 @@
         if (fijo) partesSel = registrado;
         else if (partesFijo) partesSel = 1; // se dejó un código con divisor
         partesFijo = fijo;
+        // Propuesta: "Partes" se abre a pedido; queda abierto si el código ya tiene divisor.
+        fila.hidden = enEx || !(partsOpen || fijo || partesSel > 1);
+        $("partsToggle").hidden = enEx || !fila.hidden;
+        $("partsToggle").setAttribute("aria-expanded", String(!fila.hidden));
         document.querySelectorAll("#partsSeg [data-partes]").forEach((b) => {
           const n = Number(b.dataset.partes);
           b.setAttribute("aria-checked", String(n === partesSel));
@@ -5765,8 +6145,10 @@
         }
         if (avisos.length) showMessage("mainMessage", avisos.join(" "), partesArticulo > 1 ? "warning" : "info");
         else hideMessage("mainMessage");
+        mostrarConfirmacion(item);
         // Las partes valen para un artículo: el siguiente arranca en 1.
         partesSel = 1;
+        partsOpen = false;
         renderPartes();
         focusCodeInput();
         perfEnd(handle);
@@ -6090,7 +6472,8 @@
             if (processed) {
               purgarFotosHuerfanas();
               const texto = "Sincronizado con la planilla.";
-              showMessage("mainMessage", texto, "success");
+              // Propuesta: con la confirmación del escaneo a la vista, no se repite el verde.
+              if ($("scanConfirm").hidden) showMessage("mainMessage", texto, "success");
               window.setTimeout(() => {
                 if ($("mainMessage").textContent === texto)
                   hideMessage("mainMessage");
@@ -6517,6 +6900,7 @@
       function renderProgress() {
         const items = stockItemsForActiveGroup();
 
+        $("progressEmpty").hidden = items.length > 0;
         if (!items.length) {
           $("progressCodes").textContent = "0 / 0";
           $("progressUnits").textContent = "0 / 0";
@@ -6906,6 +7290,7 @@
           return;
         }
 
+        renderOfflineStrip();
         const detail = state.lastError
           ? " Último error: " + state.lastError
           : navigator.onLine
@@ -6926,6 +7311,40 @@
       function locationLabel(value) {
         const u = ubicacion(value === "0120" || value === "0056" ? value : "EX");
         return u.codigo + " · " + u.nombre;
+      }
+
+      // ---- Propuesta: confirmación del escaneo con Deshacer ----
+      let confirmTimer = 0;
+      let confirmId = "";
+
+      function ocultarConfirmacion() {
+        window.clearTimeout(confirmTimer);
+        confirmId = "";
+        $("scanConfirm").hidden = true;
+      }
+
+      function mostrarConfirmacion(item) {
+        const iguales = state.rows.filter(
+          (r) => shortCode(r.codigo) === shortCode(item.codigo) && r.deposito === item.deposito,
+        );
+        const total = iguales.reduce((t, r) => t + (Number(r.cantidad) || 0), 0);
+        $("scanConfirmCode").textContent =
+          item.codigo + " × " + formatNumber(item.cantidad) + " · " + ubicacion(item.deposito).codigo;
+        $("scanConfirmSub").textContent =
+          iguales.length > 1
+            ? "Escaneo " + iguales.length + " de este código acá · total " + formatNumber(total)
+            : item.descripcion || "No está en el catálogo: se cuenta como sobrante.";
+        const box = $("scanConfirm");
+        box.hidden = false;
+        box.classList.remove("in");
+        void box.offsetWidth; // reinicia la animación
+        box.classList.add("in");
+        try {
+          if (navigator.vibrate) navigator.vibrate(30);
+        } catch (_) {}
+        confirmId = item.id;
+        window.clearTimeout(confirmTimer);
+        confirmTimer = window.setTimeout(ocultarConfirmacion, 6000);
       }
 
       function focusCodeInput() {
@@ -7948,12 +8367,23 @@
       $("codeInput").addEventListener("keydown", (event) => {
         if (event.key === "Enter") {
           event.preventDefault();
-          const firstSuggestion = $("suggestions").querySelector(".suggestion");
-          if (!$("suggestions").hidden && firstSuggestion) {
-            firstSuggestion.click();
+          // Propuesta: solo se agrega solo si no hay dudas (código exacto o una
+          // única sugerencia). Con varias, Enter elige la primera y pasa a Cantidad.
+          const visibles = $("suggestions").hidden ? [] : state.suggestions;
+          const exacto = state.catalogByCode.get(normalizeCode($("codeInput").value));
+          if (!visibles.length || exacto) {
+            addItem();
+          } else if (visibles.length === 1) {
+            chooseSuggestion(visibles[0]);
             addItem();
           } else {
-            addItem();
+            chooseSuggestion(visibles[0]);
+            showMessage(
+              "mainMessage",
+              "Hay " + visibles.length + " artículos parecidos: se eligió " + visibles[0].codigo +
+                ". Revisalo y tocá Agregar (o Enter en Cantidad).",
+              "info",
+            );
           }
         } else if (event.key === "Escape") {
           $("suggestions").hidden = true;
@@ -7971,6 +8401,25 @@
       });
 
       $("qtyInput").addEventListener("input", renderPartes);
+
+      // Propuesta: Partes a pedido, Deshacer del último escaneo y avisos que no quedan viejos.
+      $("partsToggle").addEventListener("pointerdown", (event) => event.preventDefault());
+      $("partsToggle").addEventListener("click", () => {
+        partsOpen = true;
+        renderPartes();
+      });
+      $("scanUndo").addEventListener("pointerdown", (event) => event.preventDefault());
+      $("scanUndo").addEventListener("click", () => {
+        const item = state.rows.find((r) => r.id === confirmId);
+        ocultarConfirmacion();
+        if (!item) return;
+        deleteItem(item.id);
+        showMessage("mainMessage", "Se quitó " + item.codigo + " × " + formatNumber(item.cantidad) + ". Escaneá de nuevo si hace falta.", "info");
+        focusCodeInput();
+      });
+      $("codeInput").addEventListener("input", () => {
+        if ($("codeInput").value.length === 1) hideMessage("mainMessage");
+      });
 
       // Partes del artículo: no roban el foco al campo de código (lector).
       $("partsSeg").addEventListener("pointerdown", (event) => event.preventDefault());
