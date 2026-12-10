@@ -2061,6 +2061,47 @@
         line-height: 1.4;
       }
       .parts-note[hidden] { display: none; }
+      /* Registrar entregado: interruptor + comprobante, mismos tokens que Partes/observación */
+      .ent-toggle {
+        display: block;
+        width: 100%;
+        min-height: 44px;
+        margin-top: 10px;
+        padding: 0 12px;
+        border: 1.5px solid var(--line);
+        border-radius: 12px;
+        background: transparent;
+        color: var(--ink-2);
+        font-size: 14px;
+        font-weight: 700;
+        text-align: left;
+        cursor: pointer;
+      }
+      .ent-toggle[aria-pressed="true"] {
+        border-color: var(--amber-ink);
+        background: var(--amber-soft);
+        color: var(--amber-ink);
+      }
+      .ent-toggle:focus-visible {
+        outline: none;
+        box-shadow: 0 0 0 3px var(--focus-ring);
+      }
+      .ent-fields {
+        display: grid;
+        gap: 6px;
+        margin-top: 10px;
+        padding: 10px;
+        border-radius: 12px;
+        background: var(--amber-soft);
+      }
+      .ent-fields[hidden],
+      .scan-card .obs-toggle[hidden] { display: none; }
+      .ent-fields label { color: var(--amber-ink); margin: 4px 0 0; }
+      .ent-fields .parts-help { color: var(--amber-ink); }
+      .tag.ent {
+        background: var(--amber-soft);
+        color: var(--amber-ink);
+      }
       .scan-card .obs-toggle {
         min-height: 44px;
         margin: 10px 0 0;
@@ -3352,6 +3393,14 @@
                 </div>
               </div>
             </div>
+            <button class="ent-toggle" id="entToggle" type="button" aria-pressed="false" aria-controls="entFields">Registrar entregado</button>
+            <div class="ent-fields" id="entFields" hidden>
+              <label for="entComp">Nº factura / remito</label>
+              <input class="field" id="entComp" type="text" maxlength="40" autocomplete="off" placeholder="Ej.: A-0001-00001234" />
+              <label for="entNota">Nota (opcional)</label>
+              <input class="field" id="entNota" type="text" maxlength="200" autocomplete="off" placeholder="Ej.: retiró el cliente" />
+              <p class="parts-help">Para lo que se entregó o facturó durante el conteo: se descuenta del sistema y no cuenta como contado.</p>
+            </div>
             <button class="parts-toggle" id="partsToggle" type="button" aria-expanded="false" aria-controls="partsRow">
               <span>¿Viene en varias partes?</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
@@ -4053,7 +4102,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-4";
+      const APP_VERSION = "2026.12.09-5";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -6213,6 +6262,7 @@
       var partesSel = 1;
       var partesFijo = false; // true mientras el código actual tiene divisor registrado
       var partsOpen = false; // propuesta: el operario abrió "¿Viene en varias partes?"
+      var entregadoModo = false; // "Registrar entregado" activo: el próximo Agregar descuenta del sistema
 
       function codigoParaPartes() {
         const raw = $("codeInput").value;
@@ -6228,6 +6278,13 @@
       function renderPartes() {
         const fila = $("partsRow");
         if (!fila || !partesSel) return; // aún no inicializado
+        if (entregadoModo) {
+          // Un entregado no se cuenta: no hay partes que elegir.
+          fila.hidden = true;
+          $("partsToggle").hidden = true;
+          $("partsNote").hidden = true;
+          return;
+        }
         const enEx = $("locationSelect").value === "EX";
         fila.hidden = enEx;
         const code = enEx ? "" : codigoParaPartes();
@@ -6262,6 +6319,89 @@
         nota.hidden = false;
       }
 
+      // ===================== ENTREGADOS DURANTE EL CONTEO =====================
+      // Lo entregado/facturado mientras se cuenta no es conteo: se registra con su
+      // comprobante y el servidor lo descuenta del sistema.
+      function setEntregadoModo(on) {
+        entregadoModo = !!on;
+        $("entToggle").setAttribute("aria-pressed", String(entregadoModo));
+        $("entFields").hidden = !entregadoModo;
+        $("addButton").querySelector(".btn-label").textContent = entregadoModo
+          ? "Registrar entregado"
+          : "Agregar artículo";
+        $("obsToggle").hidden = entregadoModo;
+        $("obsPanel").hidden = entregadoModo || $("obsToggle").getAttribute("aria-expanded") !== "true";
+        renderPartes();
+      }
+
+      function addEntregado() {
+        const code = resolveCode($("codeInput").value);
+        const catalogItem = code ? getCatalogItem(code) : null;
+        if (!catalogItem || catalogItem.fueraDeStock) {
+          showMessage(
+            "mainMessage",
+            "Ese código no está en el stock del sistema: no hay nada que descontar.",
+            "error",
+          );
+          $("codeInput").focus();
+          return;
+        }
+        const quantity = validQuantity($("qtyInput").value);
+        if (!quantity) {
+          showMessage(
+            "mainMessage",
+            "La cantidad tiene que ser un número entre 0 y " + formatNumber(CANTIDAD_MAX) + ".",
+            "error",
+          );
+          $("qtyInput").focus();
+          return;
+        }
+        const comprobante = $("entComp").value.trim().slice(0, 40);
+        if (!comprobante) {
+          showMessage("mainMessage", "Cargá el Nº de factura o remito para registrar el entregado.", "error");
+          $("entComp").focus();
+          return;
+        }
+        const nota = $("entNota").value.trim().slice(0, 200);
+        const id = makeId();
+        const deposito = $("locationSelect").value;
+        state.rows.unshift({
+          id,
+          tipo: "entregado",
+          codigo: code,
+          descripcion: getDescription(code),
+          cantidad: quantity,
+          deposito,
+          comprobante,
+          nota,
+          status: "pending",
+          createdAt: new Date().toISOString(),
+        });
+        state.queue.push({
+          id,
+          action: "entregado",
+          payload: { action: "entregado", op: "alta", requestId: id, codigo: code, cantidad: quantity, deposito, comprobante, nota },
+        });
+        state.lastLocalChangeAt = Date.now();
+        persist();
+        render();
+        $("codeInput").value = "";
+        $("qtyInput").value = "1";
+        $("entComp").value = "";
+        $("entNota").value = "";
+        state.selectedSuggestion = null;
+        $("suggestions").hidden = true;
+        setEntregadoModo(false); // se apaga solo: el siguiente escaneo vuelve a ser conteo
+        showMessage(
+          "mainMessage",
+          "Entregado registrado: " + code + " × " + formatNumber(quantity) + " (" + comprobante +
+            "). Se descuenta del sistema al sincronizar.",
+          "success",
+        );
+        focusCodeInput();
+        retryQueue();
+      }
+
       // ===================== ALTA / EDICIÓN / BAJA =====================
       function addItem() {
         const handle = perfStart("add.local");
@@ -6273,6 +6413,7 @@
           );
           return;
         }
+        if (entregadoModo) return addEntregado();
 
         const raw = $("codeInput").value;
         const code = resolveCode(raw);
@@ -6525,7 +6666,7 @@
       /** Saca de la cola una operación que la planilla rechaza siempre y lo avisa en Sesión. */
       function descartarOpRechazada(op, item, motivo) {
         // Si el alta no entró, lo que dependía de ella (edición, baja, fotos) tampoco puede.
-        state.queue = op.action === "add"
+        state.queue = op.action === "add" || (op.action === "entregado" && op.payload.op === "alta")
           ? state.queue.filter((next) => next.id !== op.id)
           : state.queue.filter((next) => next !== op);
         if (item) {
@@ -6579,7 +6720,7 @@
 
             let payload;
 
-            if (op.action === "add") {
+            if (op.action === "add" || op.action === "entregado") {
               payload = { ...op.payload };
             } else {
               const remote = op.remote || (item && item.remote);
@@ -6613,7 +6754,7 @@
             try {
               result = await postToAppsScript(payload);
             } catch (error) {
-              if (op.action === "add" && error.codigo === "EXTERNO_INACTIVO" && op.payload.deposito !== "0056") {
+              if ((op.action === "add" || op.action === "entregado") && error.codigo === "EXTERNO_INACTIVO" && op.payload.deposito !== "0056") {
                 op.payload.deposito = "0056";
                 if (item) item.deposito = "0056";
                 persist();
@@ -6689,6 +6830,13 @@
                 .forEach((next) => {
                   next.remote = remote;
                 });
+            } else if (op.action === "entregado") {
+              // No es conteo: solo se confirma la fila. El sistema descontado llega con el catálogo
+              // (scheduleCatalogRefresh al vaciarse la cola).
+              if (op.payload.op === "alta" && item) {
+                item.status = "sent";
+                item.syncError = "";
+              }
             } else if (op.action === "update") {
               const tombstone = state.sessionTombstones.find(
                 (entry) => entry.id === op.id,
@@ -6829,6 +6977,22 @@
         if (index < 0) return;
 
         const item = state.rows[index];
+        if (item.tipo === "entregado") {
+          // Siempre se encola la baja detrás del alta: un alta en la cola pudo haber
+          // llegado al servidor con la respuesta perdida. Alta (idempotente) y
+          // después baja dejan la planilla bien en cualquier caso.
+          state.queue.push({
+            id,
+            action: "entregado",
+            payload: { action: "entregado", op: "baja", requestId: id },
+          });
+          state.rows.splice(index, 1);
+          state.lastLocalChangeAt = Date.now();
+          persist();
+          render();
+          retryQueue();
+          return;
+        }
         ensureRowSnapshot(item);
         quitarFotosEncoladas(id); // fotos que todavía no se enviaron
         const hasQueuedAdd = state.queue.some(
@@ -6876,6 +7040,7 @@
        * el catálogo (delta local 0). Los pendientes de envío se conservan.
        */
       function rowSincronizado(row, queuedIds) {
+        if (row.tipo === "entregado") return row.status === "sent" && !queuedIds.has(row.id);
         if (row.status !== "sent" || !row.remote || queuedIds.has(row.id)) return false;
         ensureRowSnapshot(row);
         return (
@@ -6959,6 +7124,7 @@
         };
 
         state.rows.forEach((row) => {
+          if (row.tipo === "entregado") return; // no es conteo
           ensureRowSnapshot(row);
           add(shortCode(row.codigo), row.deposito, countedUnitsForRow(row));
           add(
@@ -7065,6 +7231,7 @@
       }
 
       function ensureRowSnapshot(row) {
+        if (row.tipo === "entregado") return; // no es conteo: sin snapshot
         if (
           Object.prototype.hasOwnProperty.call(row, "snapshotCode") &&
           Object.prototype.hasOwnProperty.call(row, "snapshotUnits")
@@ -7089,6 +7256,7 @@
 
       function reconcileSessionWithCatalog() {
         state.rows.forEach((row) => {
+          if (row.tipo === "entregado") return; // no es conteo
           ensureRowSnapshot(row);
           if (
             row.remote &&
@@ -7154,6 +7322,9 @@
           : Number(item.cont_120 || 0) +
             Number(item.cont_56 || 0) +
             Number(item.cont_ex || 0);
+        // shortcut: un entregado pendiente no baja el sistema en pantalla hasta que el
+        // catálogo nuevo llegue (la diferencia puede seguir mostrando el faltante un rato);
+        // se mejora restando lo entregado sin sincronizar si hace falta.
         const counted = Math.max(
           0,
           serverCounted + localCountDeltaForCode(item.codigo),
@@ -7477,7 +7648,33 @@
       // perdía lo que se estaba escribiendo en un editor abierto).
       const rowHtmlCache = new Map();
 
+      function rowHtmlEntregado(item, pending) {
+        const id = escapeHtml(item.id);
+        return `<article class="item" data-id="${id}">
+            <div class="item-top">
+              <div style="min-width:0;">
+                <div class="item-code">${escapeHtml(item.codigo)}</div>
+                <div class="item-desc">${escapeHtml(item.descripcion || "Descripción no encontrada en el catálogo")}</div>
+              </div>
+              <strong class="item-qty">× ${escapeHtml(formatNumber(item.cantidad))}</strong>
+            </div>
+            <div class="item-meta">
+              <span class="tag ent">Entregado</span>
+              <span class="tag">${escapeHtml(item.comprobante || "")}</span>
+              <span class="tag">${escapeHtml(locationLabel(item.deposito))}</span>
+              ${item.status === "error"
+                ? `<span class="tag pending" title="${escapeHtml(item.syncError || "")}">⚠ No se guardó: ${escapeHtml(item.syncError || "rechazado")}</span>`
+                : `<span class="tag ${pending ? "pending" : "sent"}">${pending ? "◷ Pendiente de envío" : "✓ Enviado"}</span>`}
+            </div>
+            ${item.nota ? `<div class="obs-note">${escapeHtml(item.nota)}</div>` : ""}
+            <div class="item-actions">
+              <button class="btn btn-danger btn-small" type="button" data-action="delete" data-id="${id}">⌫ Eliminar</button>
+            </div>
+          </article>`;
+      }
+
       function rowHtml(item, pending, editorOpen) {
+        if (item.tipo === "entregado") return rowHtmlEntregado(item, pending);
         const id = escapeHtml(item.id);
         return `<article class="item" data-id="${id}">
             <div class="item-top">
@@ -7520,7 +7717,7 @@
       // "Últimos escaneos" en la pantalla Escanear (los 3 más nuevos).
       let recentSignature = "";
       function renderRecent() {
-        const ultimos = state.rows.slice(0, 3);
+        const ultimos = state.rows.filter((r) => r.tipo !== "entregado").slice(0, 3);
         $("recentCard").hidden = !ultimos.length;
         $("recentAll").textContent =
           state.rows.length > 3
@@ -7562,7 +7759,7 @@
         const list = $("itemList");
         pedirMiniaturas();
         const totalUnits = state.rows.reduce(
-          (sum, item) => sum + (Number(item.cantidad) || 0),
+          (sum, item) => sum + (item.tipo === "entregado" ? 0 : Number(item.cantidad) || 0),
           0,
         );
         $("statRecords").textContent = formatNumber(state.rows.length);
@@ -7709,7 +7906,7 @@
       function mostrarConfirmacion(item, partes = 1) {
         const loc = ubicacion(item.deposito).codigo;
         const iguales = state.rows.filter(
-          (r) => shortCode(r.codigo) === shortCode(item.codigo) && r.deposito === item.deposito,
+          (r) => r.tipo !== "entregado" && shortCode(r.codigo) === shortCode(item.codigo) && r.deposito === item.deposito,
         );
         const total = iguales.reduce((t, r) => t + (Number(r.cantidad) || 0), 0);
         const cant = formatNumber(item.cantidad);
@@ -8805,6 +9002,12 @@
         partsOpen = true;
         renderPartes();
       });
+      $("entToggle").addEventListener("pointerdown", (event) => event.preventDefault());
+      $("entToggle").addEventListener("click", () => {
+        setEntregadoModo(!entregadoModo);
+        if (entregadoModo) $("entComp").focus();
+        else focusCodeInput();
+      });
       $("scanUndo").addEventListener("pointerdown", (event) => event.preventDefault());
       $("scanUndo").addEventListener("click", () => {
         const item = state.rows.find((r) => r.id === confirmId);
@@ -9044,8 +9247,11 @@
           );
           focusCodeInput();
         } else if (action === "delete") {
-          if (window.confirm("¿Eliminar este registro del conteo?"))
-            deleteItem(id);
+          const fila = state.rows.find((row) => row.id === id);
+          const textoBorrar = fila && fila.tipo === "entregado"
+            ? "¿Eliminar este entregado? El artículo vuelve a contar en el sistema."
+            : "¿Eliminar este registro del conteo?";
+          if (window.confirm(textoBorrar)) deleteItem(id);
           focusCodeInput();
         }
       });
