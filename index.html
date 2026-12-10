@@ -4106,7 +4106,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-6";
+      const APP_VERSION = "2026.12.09-7";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -4505,6 +4505,7 @@
         groups: [],
         families: [], // [{ name, count, groups: [{ name, count }] }]
         activeGroup: "", // subfamilia, o FAM_PREFIX + familia para la familia completa
+        closedGroups: new Set(), // subfamilias con el conteo cerrado (salen de Escanear y Stock)
         stockFilter: "all",
         sheetUrl: "",
         rows: [],
@@ -4776,6 +4777,7 @@
           const payload = {
             sheetUrl: state.sheetUrl,
             activeGroup: state.activeGroup,
+            closedGroups: Array.from(state.closedGroups),
             rows: state.rows,
             queue: state.queue,
             sessionTombstones: state.sessionTombstones,
@@ -4830,6 +4832,9 @@
           const saved = raw ? JSON.parse(raw) : {};
           state.sheetUrl = saved.sheetUrl || "";
           state.activeGroup = saved.activeGroup || "";
+          state.closedGroups = new Set(
+            Array.isArray(saved.closedGroups) ? saved.closedGroups.filter((g) => typeof g === "string") : [],
+          );
           state.rows = Array.isArray(saved.rows) ? saved.rows : [];
           state.queue = Array.isArray(saved.queue) ? saved.queue : [];
           state.sessionTombstones = Array.isArray(saved.sessionTombstones)
@@ -4879,6 +4884,7 @@
         state.groups = [];
         state.families = [];
         state.activeGroup = "";
+        state.closedGroups = new Set();
         state.stockFilter = "all";
         state.sheetUrl = "";
         state.rows = [];
@@ -5098,8 +5104,9 @@
         state.families = armarFamilias(state.catalog);
         if (state.activeGroup && !grupoValido(state.activeGroup))
           state.activeGroup = "";
-        if (!state.activeGroup && state.groups.length === 1)
+        if (!state.activeGroup && state.groups.length === 1 && !state.closedGroups.has(state.groups[0]))
           state.activeGroup = state.groups[0];
+        avisarGrupoCerrado();
 
         invalidateDerived();
       }
@@ -5199,6 +5206,9 @@
       function applyCatalogResponse(data) {
         if (data.sucursal) applySucursal(data.sucursal);
         state.catalog = Array.isArray(data.items) ? data.items : [];
+        state.closedGroups = new Set(
+          Array.isArray(data.gruposCerrados) ? data.gruposCerrados.filter((g) => typeof g === "string") : [],
+        );
         state.sheetUrl = data.sheetUrl || state.sheetUrl;
         state.catalogLoadedAt = Date.now();
         state.lastSyncAt = new Date().toISOString();
@@ -5639,11 +5649,19 @@
       // ===================== CIERRE DEL CONTEO Y REVISIÓN =====================
       // Solo ADMIN / SUPERVISOR. Requiere conexión: cada decisión se guarda
       // en el servidor en el momento (no pasa por la cola sin conexión).
-      const rev = { data: null, grupo: "", editando: null, cargando: false };
+      // grupos: subfamilias abiertas de la familia elegida (cierre conjunto); null si es una sola.
+      const rev = { data: null, grupo: "", grupos: null, editando: null, cargando: false };
       const puedeRevisar = () => state.rol === "ADMIN" || state.rol === "SUPERVISOR";
 
       function revGrupo() {
         return $("dashGroupSelect").value || state.activeGroup || "";
+      }
+
+      /** "familia X (N subfamilias)" para una familia; el nombre tal cual para una subfamilia. */
+      function revNombre(grupo, grupos) {
+        return grupos
+          ? "familia " + nombreFamilia(grupo) + " (" + grupos.length + (grupos.length === 1 ? " subfamilia)" : " subfamilias)")
+          : grupo;
       }
 
       function renderRevCard() {
@@ -5652,17 +5670,10 @@
         card.hidden = !puedeRevisar();
         if (card.hidden) return;
         const grupo = revGrupo();
-        const d = rev.data && rev.data.grupo === grupo ? rev.data : null;
+        const d = rev.data && rev.grupo === grupo ? rev.data : null;
         const boton = $("revOpen");
         const badge = $("revCardBadge");
-        if (esFamilia(grupo)) {
-          badge.textContent = "Elegí una subfamilia";
-          badge.className = "badge badge-local";
-          $("revCardText").textContent = "El conteo se cierra por subfamilia. Elegí una subfamilia de " + nombreFamilia(grupo) + " en Alcance para cerrarla y revisar sus diferencias.";
-          boton.disabled = true;
-          boton.textContent = "Cerrar conteo y revisar diferencias";
-          return;
-        }
+        const abiertas = esFamilia(grupo) ? subfamiliasAbiertas(grupo) : null;
         if (!grupo) {
           badge.textContent = "Elegí un grupo";
           badge.className = "badge badge-local";
@@ -5671,28 +5682,38 @@
           boton.textContent = "Cerrar conteo y revisar diferencias";
           return;
         }
+        if (abiertas && !abiertas.length && !d) {
+          badge.textContent = "Cerrado";
+          badge.className = "badge badge-final";
+          $("revCardText").textContent = "Todas las subfamilias de " + nombreFamilia(grupo) + " ya están cerradas.";
+          boton.disabled = true;
+          boton.textContent = "Cerrar conteo y revisar diferencias";
+          return;
+        }
+        const nombre = revNombre(grupo, d ? rev.grupos : abiertas);
         boton.disabled = false;
         if (d && d.estado === "revision") {
           badge.textContent = "En revisión";
           badge.className = "badge badge-provisional";
-          $("revCardText").textContent = "Revisión de " + grupo + " en curso: " +
+          $("revCardText").textContent = "Revisión de " + nombre + " en curso: " +
             (d.items.length - d.pendientes) + " de " + d.items.length + " código(s) revisados.";
           boton.textContent = "Continuar revisión";
-        } else if (d && d.estado === "cerrado") {
+        } else if ((d && d.estado === "cerrado") || (!d && !abiertas && state.closedGroups.has(grupo))) {
           badge.textContent = "Cerrado";
           badge.className = "badge badge-final";
-          $("revCardText").textContent = "El conteo de " + grupo + " se cerró el " + (d.cierre || "") + ". Podés ver el detalle de la revisión.";
+          $("revCardText").textContent = "El conteo de " + nombre + " se cerró" + (d && d.cierre ? " el " + d.cierre : "") + ". Podés ver el detalle de la revisión.";
           boton.textContent = "Ver revisión";
         } else {
           badge.textContent = "Abierto";
           badge.className = "badge badge-local";
-          $("revCardText").textContent = "Al cerrar el conteo de " + grupo + " se arma la lista de códigos con diferencia para revisarlos uno por uno y corregirlos si hace falta.";
+          $("revCardText").textContent = "Al cerrar el conteo de " + nombre + " se arma la lista de códigos con diferencia para revisarlos uno por uno y corregirlos si hace falta.";
           boton.textContent = "Cerrar conteo y revisar diferencias";
         }
       }
 
       async function revLlamar(op, extra) {
-        const data = await postToAppsScript(Object.assign({ action: "revision", op, grupo: rev.grupo }, extra || {}));
+        const alcance = rev.grupos ? { grupos: rev.grupos } : { grupo: rev.grupo };
+        const data = await postToAppsScript(Object.assign({ action: "revision", op }, alcance, extra || {}));
         if (!data || data.ok !== true) throw new Error((data && data.error) || "No se pudo completar la revisión.");
         rev.data = data;
         return data;
@@ -5709,7 +5730,12 @@
           showMessage("dashMessage", "Hay escaneos sin enviar. Enviálos primero (Sesión → Reintentar envío) para revisar con los números completos.", "warning");
           return;
         }
+        // Familia completa: se revisan juntas sus subfamilias abiertas (o las de la revisión ya abierta).
+        const reabre = rev.data && rev.grupo === grupo && rev.grupos;
+        const grupos = esFamilia(grupo) ? (reabre ? rev.grupos : subfamiliasAbiertas(grupo)) : null;
+        if (grupos && !grupos.length) return;
         rev.grupo = grupo;
+        rev.grupos = grupos;
         const boton = $("revOpen");
         boton.disabled = true;
         const textoAntes = boton.textContent;
@@ -5718,10 +5744,13 @@
           let data = await revLlamar("listar");
           if (data.estado !== "revision" && data.estado !== "cerrado") {
             const ok = window.confirm(
-              "¿Cerrar el conteo de " + grupo + "?\n\nSe arma la lista de códigos con faltante o sobrante para revisarlos. " +
+              "¿Cerrar el conteo de " + revNombre(grupo, grupos) + "?\n\nSe arma la lista de códigos con faltante o sobrante para revisarlos. " +
               "Mientras tanto se puede seguir escaneando.",
             );
             if (!ok) return;
+            data = await revLlamar("iniciar");
+          } else if (grupos && data.estado === "revision") {
+            // Alguna subfamilia ya estaba en revisión: suma al resto (iniciar no repite las que ya están).
             data = await revLlamar("iniciar");
           }
           rev.editando = null;
@@ -5743,18 +5772,23 @@
         return '<span class="rev-dif ' + cls + '">' + texto + "</span>";
       }
 
+      // Un código puede repetirse en dos subfamilias de la vista combinada: la clave suma el grupo.
+      const revKey = (it) => it.codigo + (it.grupo ? "\u0001" + it.grupo : "");
+
       function revItemHtml(it) {
         const total = it.c120 + it.c56 + it.cex;
         const dif = total - it.sistema;
         const hecho = it.resultado !== "Pendiente";
         const cerrado = rev.data.estado === "cerrado";
-        const editando = rev.editando === it.codigo && !cerrado;
+        const editando = rev.editando === revKey(it) && !cerrado;
         const clase = hecho ? (it.resultado === "Corregido" ? "done-ok" : "done-confirm") : "";
         const quienes = it.quienes && it.quienes.length ? it.quienes.join(", ") : "";
         const dup = it.escaneos > 1 && it.quienes && it.quienes.length > 1;
-        let html = '<article class="rev-item ' + clase + '" data-rev="' + escapeHtml(it.codigo) + '">' +
+        let html = '<article class="rev-item ' + clase + '" data-rev="' + escapeHtml(revKey(it)) + '">' +
           '<div class="rev-top"><div style="min-width:0"><div class="item-code">' + escapeHtml(it.codigo) + "</div>" +
-          '<div class="item-desc">' + escapeHtml(it.descripcion || "") + "</div></div>" + revDifHtml(dif) + "</div>" +
+          '<div class="item-desc">' + escapeHtml(it.descripcion || "") + "</div>" +
+          (rev.grupos && it.grupo ? '<div class="item-desc">' + escapeHtml(it.grupo) + "</div>" : "") +
+          "</div>" + revDifHtml(dif) + "</div>" +
           '<div class="rev-grid" style="grid-template-columns:repeat(' + (LOCATIONS.length + 2) + ',minmax(0,1fr))">' +
           "<div><span>Sistema</span><b>" + formatNumber(it.sistema) + "</b></div>" +
           LOCATIONS.map((id) => "<div><span>" + escapeHtml(ubicacion(id).codigo) + "</span><b>" +
@@ -5794,7 +5828,7 @@
         if (!d) return;
         const total = d.items.length;
         const hechos = total - d.pendientes;
-        $("revTitle").textContent = "Revisión · " + d.grupo;
+        $("revTitle").textContent = "Revisión · " + revNombre(rev.grupo, rev.grupos);
         const badge = $("revBadge");
         badge.textContent = d.estado === "cerrado" ? "Cerrado" : "En revisión";
         badge.className = "badge " + (d.estado === "cerrado" ? "badge-final" : "badge-provisional");
@@ -5825,14 +5859,17 @@
           " · diferencia " + revDifHtml(total - it.sistema).replace("rev-dif", "rev-dif rev-dif-inline");
       }
 
-      async function revDecidir(codigo, decision, extra) {
+      async function revDecidir(key, decision, extra) {
         if (rev.cargando) return;
+        const it = rev.data && rev.data.items.find((x) => revKey(x) === key);
+        if (!it) return;
+        const codigo = it.codigo;
         rev.cargando = true;
         hideMessage("revMessage");
-        const card = document.querySelector('[data-rev="' + CSS.escape(codigo) + '"]');
+        const card = document.querySelector('[data-rev="' + CSS.escape(key) + '"]');
         if (card) card.querySelectorAll("button").forEach((b) => { b.disabled = true; });
         try {
-          await revLlamar("resolver", Object.assign({ codigo, decision }, extra || {}));
+          await revLlamar("resolver", Object.assign({ codigo: it.codigo, grupoItem: it.grupo, decision }, extra || {}));
           rev.editando = null;
           renderRevision();
           if (decision === "corregir") initializeCatalog(true); // trae el conteo corregido
@@ -5986,7 +6023,7 @@
         const card = event.target.closest("[data-rev]");
         if (!card || !rev.data) return;
         const codigo = card.dataset.rev;
-        const it = rev.data.items.find((x) => x.codigo === codigo);
+        const it = rev.data.items.find((x) => revKey(x) === codigo);
         if (!it) return;
         if (paso) {
           const input = $(paso.dataset.revTarget);
@@ -6020,7 +6057,7 @@
       });
       $("revList").addEventListener("input", (event) => {
         if (!event.target.matches("#rev-c120, #rev-c56, #rev-cex") || !rev.data) return;
-        const it = rev.data.items.find((x) => x.codigo === rev.editando);
+        const it = rev.data.items.find((x) => revKey(x) === rev.editando);
         if (it) revActualizarTotal(it);
       });
 
@@ -6045,14 +6082,19 @@
 
       $("revClose").addEventListener("click", async () => {
         if (!rev.data || rev.data.pendientes) return;
-        if (!window.confirm("¿Cerrar definitivamente el conteo de " + rev.data.grupo + "?")) return;
+        if (!window.confirm("¿Cerrar definitivamente el conteo de " + revNombre(rev.grupo, rev.grupos) + "?")) return;
         const boton = $("revClose");
         boton.disabled = true;
         boton.textContent = "Cerrando…";
         try {
           await revLlamar("cerrar");
+          // Sale de Escanear y Stock en el momento, sin esperar al catálogo.
+          (rev.grupos || [rev.grupo]).forEach((g) => state.closedGroups.add(g));
+          avisarGrupoCerrado();
+          persist();
+          render();
           renderRevision();
-          showMessage("revMessage", "✓ Conteo de " + rev.data.grupo + " cerrado. Ya podés generar el reporte de Auditoría desde la planilla.", "success");
+          showMessage("revMessage", "✓ Conteo de " + revNombre(rev.grupo, rev.grupos) + " cerrado. Ya podés generar el reporte de Auditoría desde la planilla.", "success");
         } catch (error) {
           showMessage("revMessage", "No se pudo cerrar: " + error.message, "error");
         } finally {
@@ -6429,6 +6471,12 @@
             "Ingresá un código válido de al menos 6 caracteres o elegí un artículo del catálogo.",
             "error",
           );
+          $("codeInput").focus();
+          return;
+        }
+        const cerradosDelCodigo = gruposCerradosDeCodigo(code);
+        if (cerradosDelCodigo.length) {
+          showMessage("mainMessage", textoCierreEscaneo(cerradosDelCodigo), "error");
           $("codeInput").focus();
           return;
         }
@@ -7218,9 +7266,64 @@
         return partesTexto(item.grupo).includes(state.activeGroup);
       }
 
+      // ----- Subfamilias con el conteo cerrado -----
+      /** Un artículo sale de la App solo si TODOS sus grupos están cerrados. */
+      function itemCerrado(item) {
+        if (!state.closedGroups.size) return false;
+        const gs = partesTexto(item.grupo || "Stock importado");
+        return gs.length > 0 && gs.every((g) => state.closedGroups.has(g));
+      }
+
+      /** Subfamilias de una familia que todavía se pueden contar. */
+      const gruposAbiertosDe = (f) => f.groups.filter((g) => !state.closedGroups.has(g.name));
+
+      /** Nombres de las subfamilias abiertas de una familia elegida ("familia:X"). */
+      function subfamiliasAbiertas(valor) {
+        const f = state.families.find((x) => x.name === nombreFamilia(valor));
+        return f ? gruposAbiertosDe(f).map((g) => g.name) : [];
+      }
+
+      /** Códigos de cada familia sin contar los artículos que solo están en grupos cerrados. */
+      function conteoAbiertoPorFamilia() {
+        const out = new Map();
+        state.catalog.forEach((item) => {
+          if (itemCerrado(item)) return;
+          const fams = partesTexto(item.familia);
+          (fams.length ? fams : [SIN_FAMILIA]).forEach((f) => out.set(f, (out.get(f) || 0) + 1));
+        });
+        return out;
+      }
+
+      /** Subfamilia(s) cerrada(s) de un código escaneado ("" si se puede contar). */
+      function gruposCerradosDeCodigo(code) {
+        const item = state.closedGroups.size ? getCatalogItem(code) : null;
+        return item && itemCerrado(item) ? partesTexto(item.grupo || "Stock importado") : [];
+      }
+
+      function textoCierreEscaneo(nombres) {
+        return nombres.length === 1
+          ? "La subfamilia " + nombres[0] + " tiene el conteo cerrado. Para volver a contarla, actualizá el stock desde la planilla y habilitala en la App."
+          : "Las subfamilias " + nombres.join(", ") + " tienen el conteo cerrado. Para volver a contarlas, actualizá el stock desde la planilla y habilitalas en la App.";
+      }
+
+      /** Si el grupo activo se cerró, vuelve a "Todos los grupos" y avisa. */
+      function avisarGrupoCerrado() {
+        const g = state.activeGroup;
+        if (!g || !state.closedGroups.size) return false;
+        const cerrado = esFamilia(g) ? !subfamiliasAbiertas(g).length && grupoValido(g) : state.closedGroups.has(g);
+        if (!cerrado) return false;
+        const nombre = esFamilia(g) ? nombreFamilia(g) : g;
+        state.activeGroup = "";
+        showMessage("mainMessage", "El conteo de " + nombre + " se cerró: ya no aparece para contar.", "info");
+        return true;
+      }
+
       function stockItemsForActiveGroup() {
-        if (!state.activeGroup) return state.catalog;
-        return state.catalog.filter((item) => groupMatches(item));
+        const base = state.closedGroups.size
+          ? state.catalog.filter((item) => !itemCerrado(item))
+          : state.catalog;
+        if (!state.activeGroup) return base;
+        return base.filter((item) => groupMatches(item));
       }
 
       function countedUnitsForValues(code, quantityValue, deposito) {
@@ -7388,7 +7491,7 @@
       }
 
       function renderGroupSelector() {
-        const signature = JSON.stringify(state.families);
+        const signature = JSON.stringify([state.families, Array.from(state.closedGroups)]);
         // Alcance del dashboard: select nativo con las subfamilias sangradas.
         const select = $("dashGroupSelect");
         if (select.dataset.signature !== signature) {
@@ -7398,12 +7501,13 @@
               .map(
                 (f) =>
                   '<option value="' + escapeHtml(FAM_PREFIX + f.name) + '">' +
-                  escapeHtml(f.name) + " · familia completa</option>" +
+                  escapeHtml(f.name) + " · familia completa" +
+                  (gruposAbiertosDe(f).length ? "" : " · cerrada") + "</option>" +
                   f.groups
                     .map(
                       (g) =>
                         '<option value="' + escapeHtml(g.name) + '">\u2003\u2003' +
-                        escapeHtml(g.name) + "</option>",
+                        escapeHtml(g.name) + (state.closedGroups.has(g.name) ? " · cerrada" : "") + "</option>",
                     )
                     .join(""),
               )
@@ -7431,18 +7535,20 @@
           escapeHtml(valor) + '" aria-selected="' + String(state.activeGroup === valor) + '">' +
           '<span class="gs-name">' + nombre + "</span>" + (detalle ? "<small>" + detalle + "</small>" : "") +
           "</button>";
+        const abiertos = state.closedGroups.size ? conteoAbiertoPorFamilia() : new Map();
         $("groupList").innerHTML =
-          opcion("", "", "Todos los grupos", formatNumber(state.catalog.length) + " cód.") +
+          opcion("", "", "Todos los grupos", formatNumber(state.closedGroups.size ? state.catalog.filter((i) => !itemCerrado(i)).length : state.catalog.length) + " cód.") +
           state.families
+            .filter((f) => gruposAbiertosDe(f).length)
             .map(
               (f) =>
                 opcion(
                   FAM_PREFIX + f.name,
                   "gs-fam",
                   escapeHtml(f.name) + "<small>Familia completa</small>",
-                  formatNumber(f.count) + " cód.",
+                  formatNumber(state.closedGroups.size ? abiertos.get(f.name) || 0 : f.count) + " cód.",
                 ) +
-                f.groups
+                gruposAbiertosDe(f)
                   .map((g) => opcion(g.name, "gs-sub", escapeHtml(g.name), formatNumber(g.count) + " cód."))
                   .join(""),
             )
