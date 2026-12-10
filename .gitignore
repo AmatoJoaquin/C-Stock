@@ -4,3 +4,5 @@
 preview-escaneo/
 # Estado local de herramientas.
 .impeccable/
+# Backend (Apps Script): repo privado aparte, con su propio git.
+backend/
