@@ -1080,6 +1080,10 @@
         background: var(--red-soft);
         color: var(--red);
       }
+      .status-delivered {
+        background: var(--info-soft);
+        color: var(--info-ink);
+      }
       .stock-footnote {
         margin: 8px 0 0;
         color: var(--muted);
@@ -4102,7 +4106,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-5";
+      const APP_VERSION = "2026.12.09-6";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -7142,8 +7146,16 @@
           );
         });
 
+        // Entregados que el catálogo todavía no trae descontados: se restan en pantalla.
+        const entregadoLocal = new Map();
+        state.rows.forEach((row) => {
+          if (row.tipo !== "entregado" || row.reflejado) return;
+          const code = shortCode(row.codigo);
+          entregadoLocal.set(code, (entregadoLocal.get(code) || 0) + (Number(row.cantidad) || 0));
+        });
+
         const queuedIds = new Set(state.queue.map((op) => op.id));
-        derived = { deltaTotal, deltaLoc, queuedIds, numbers: new WeakMap() };
+        derived = { deltaTotal, deltaLoc, queuedIds, entregadoLocal, numbers: new WeakMap() };
         return derived;
       }
 
@@ -7256,7 +7268,11 @@
 
       function reconcileSessionWithCatalog() {
         state.rows.forEach((row) => {
-          if (row.tipo === "entregado") return; // no es conteo
+          if (row.tipo === "entregado") {
+            // Ya enviado: el catálogo que llegó ya lo trae descontado.
+            if (row.status === "sent") row.reflejado = true;
+            return; // no es conteo
+          }
           ensureRowSnapshot(row);
           if (
             row.remote &&
@@ -7310,7 +7326,9 @@
           item.cont_total !== "" &&
           Number.isFinite(Number(item.cont_total));
 
-        const system = hasSystemTotal ? Number(item.sis_total) : null;
+        const entregadoLocal = getDerived().entregadoLocal.get(shortCode(item.codigo)) || 0;
+        const entregado = (Number(item.entregado) || 0) + entregadoLocal;
+        const system = hasSystemTotal ? Math.max(0, Number(item.sis_total) - entregadoLocal) : null;
         const trackedSystem =
           Number(item.sis_120 || 0) +
           Number(item.sis_56 || 0) +
@@ -7322,21 +7340,22 @@
           : Number(item.cont_120 || 0) +
             Number(item.cont_56 || 0) +
             Number(item.cont_ex || 0);
-        // shortcut: un entregado pendiente no baja el sistema en pantalla hasta que el
-        // catálogo nuevo llegue (la diferencia puede seguir mostrando el faltante un rato);
-        // se mejora restando lo entregado sin sincronizar si hace falta.
         const counted = Math.max(
           0,
           serverCounted + localCountDeltaForCode(item.codigo),
         );
 
-        const values = { system, counted, trackedSystem, outsideTracked };
+        const values = { system, counted, trackedSystem, outsideTracked, entregado };
         values.status = computeStockStatus(values);
+        // Resuelto: contado, o entregado durante el conteo sin nada más que buscar.
+        values.done = values.counted > EPSILON || values.status.key === "delivered";
         cache.set(item, values);
         return values;
       }
 
       function computeStockStatus(values) {
+        if (values.counted <= EPSILON && values.entregado > EPSILON && values.system !== null && values.system <= EPSILON)
+          return { key: "delivered", label: "Entregado" };
         if (values.counted <= EPSILON)
           return { key: "pending", label: "Pendiente" };
         if (values.system === null)
@@ -7459,7 +7478,7 @@
             const values = stockNumbers(item);
             if (values.system !== null) acc.system += values.system;
             acc.counted += values.counted;
-            if (values.counted > EPSILON) acc.codes++;
+            if (values.done) acc.codes++;
             return acc;
           },
           { system: 0, counted: 0, codes: 0 },
@@ -7533,7 +7552,7 @@
             !["partial", "surplus"].includes(status.key)
           )
             return false;
-          if (state.stockFilter === "ok" && status.key !== "ok") return false;
+          if (state.stockFilter === "ok" && status.key !== "ok" && status.key !== "delivered") return false;
           return true;
         });
 
@@ -7991,12 +8010,12 @@
         items.forEach((item) => {
           const values = stockNumbers(item);
           const status = values.status;
-          if (values.counted > EPSILON) result.counted++;
+          if (values.done) result.counted++;
           else result.pending++;
           result.unitsCounted += values.counted;
           if (values.system !== null) result.unitsSystem += values.system;
           else result.noSystem++;
-          result.local[status.key]++;
+          result.local[status.key === "delivered" ? "ok" : status.key]++;
 
           const code = shortCode(item.codigo);
           const locDelta = d.deltaLoc.get(code);
@@ -8043,7 +8062,7 @@
                 diff: 0,
               };
               g.total++;
-              if (values.counted > EPSILON) g.counted++;
+              if (values.done) g.counted++;
               g.units += values.counted;
               if (values.system !== null) g.system += values.system;
               if (
