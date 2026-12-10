@@ -4106,7 +4106,7 @@
       } from "https://www.gstatic.com/firebasejs/13.4.0/firebase-auth.js";
 
       window.__cstockReady = true;
-      const APP_VERSION = "2026.12.09-7";
+      const APP_VERSION = "2026.12.10-1";
       const MODULE_START = performance.now();
 
       // ===================== OBSERVACIONES AL CONTAR =====================
@@ -5441,7 +5441,7 @@
           return "ok";
         } catch (error) {
           // Sin red o planilla ocupada: se reintenta después.
-          if (!error.serverRejected || error.codigo === "OCUPADO") throw error;
+          if (!error.serverRejected || error.codigo === "OCUPADO" || error.codigo === "PASAJERO") throw error;
           // El servidor la rechazó (por ejemplo, más de 3 fotos): no se traba la cola.
           showMessage("mainMessage", "Una foto no se pudo guardar: " + error.message, "warning");
           return "descartada";
@@ -6618,20 +6618,16 @@
         const idToken = await user.getIdToken();
         const authenticatedPayload = { ...payload, idToken };
 
-        const frameName = "appsScriptTransportFrame";
-        let frame = document.getElementById(frameName);
-
-        if (!frame) {
-          frame = document.createElement("iframe");
-          frame.name = frameName;
-          frame.id = frameName;
-          frame.title = "Transporte de datos a Google Apps Script";
-          frame.setAttribute("aria-hidden", "true");
-          frame.style.display = "none";
-          document.body.appendChild(frame);
-        }
-
         const token = makeId();
+        // Un iframe por pedido: con uno compartido, un pedido nuevo (dashboard,
+        // revisión) recargaba el iframe y cortaba el envío que estaba en curso.
+        const frameName = "appsScriptTransportFrame-" + token;
+        const frame = document.createElement("iframe");
+        frame.name = frameName;
+        frame.title = "Transporte de datos a Google Apps Script";
+        frame.setAttribute("aria-hidden", "true");
+        frame.style.display = "none";
+        document.body.appendChild(frame);
 
         return new Promise((resolve, reject) => {
           let settled = false;
@@ -6648,6 +6644,7 @@
             settled = true;
             window.clearTimeout(timeout);
             window.removeEventListener("message", onMessage);
+            frame.remove();
             if (error) reject(error);
             else resolve(data);
           }
